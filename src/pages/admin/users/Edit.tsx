@@ -172,8 +172,7 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
         phoneNumber: normalizePhone(formData.phone) ?? undefined,
         gender: formData.gender || undefined,
         profileImageUrl: formData.profileImageUrl || "",
-        // Only send the role when it changed, so roles the dropdown can't
-        // represent (e.g. SuperUser) aren't overwritten.
+        // Only send the role when it changed.
         roleID: formData.role !== userData?.role ? roleNameToId(formData.role) : undefined,
         isActive: formData.isActive,
         newPassword: passwords.password || undefined,

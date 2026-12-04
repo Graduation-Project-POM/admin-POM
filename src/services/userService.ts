@@ -19,9 +19,8 @@ export interface BackendUser {
 
 export const RoleId = {
   Admin: 1,
-  SuperUser: 2,
-  Trainer: 3,
-  Student: 4,
+  Trainer: 2,
+  Student: 3,
 } as const;
 
 export interface CreateUserPayload {
@@ -105,8 +104,6 @@ export const roleIdToLabel = (roleId: number): string => {
   switch (roleId) {
     case RoleId.Admin:
       return "admin";
-    case RoleId.SuperUser:
-      return "superuser";
     case RoleId.Trainer:
       return "trainer";
     case RoleId.Student:
