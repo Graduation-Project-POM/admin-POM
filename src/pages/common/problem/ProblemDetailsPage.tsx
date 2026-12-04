@@ -189,9 +189,11 @@ interface ProblemDetailsPageProps {
   problemId?: number;
   onBack?: () => void;
   source?: 'bank' | 'contest';
+  // Contest view: only this contest's submissions are listed and graded.
+  contestId?: number | null;
 }
 
-export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 'bank' }: ProblemDetailsPageProps = {}) => {
+export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 'bank', contestId = null }: ProblemDetailsPageProps = {}) => {
   const { t } = useTranslation();
   const { problemId: routeProblemId } = useParams();
   const navigate = useNavigate();
@@ -213,7 +215,7 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
         if (!isBankView || (prob.canModify ?? false)) {
           try {
             if (source === 'contest') {
-              const subs = await problemsService.getSubmissions(id);
+              const subs = await problemsService.getSubmissions(id, contestId);
               setSubmissions(subs.map(contestToSubmission));
             } else {
               setSubmissions(await getSubmissions(id));
@@ -231,7 +233,7 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
       }
     };
     fetchData();
-  }, [problemId, problemIdProp, source, t]);
+  }, [problemId, problemIdProp, source, contestId, t]);
 
   if (loading) {
     return (

@@ -153,7 +153,7 @@ export const ContestsPage: React.FC = () => {
       void Promise.all(
         mapped.map(async (prob) => {
           try {
-            const subs = await problemsService.getSubmissions(Number(prob.id));
+            const subs = await problemsService.getSubmissions(Number(prob.id), Number(contestId));
             return { id: prob.id, ...submissionStats(subs) };
           } catch {
             return null;
@@ -191,6 +191,8 @@ export const ContestsPage: React.FC = () => {
   );
   const [selectedContestTitle, setSelectedContestTitle] = useState<string>("");
   const [selectedContestEnded, setSelectedContestEnded] = useState(false);
+  // Problems can be edited but not removed while the contest is running.
+  const [selectedContestRunning, setSelectedContestRunning] = useState(false);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -219,7 +221,10 @@ export const ContestsPage: React.FC = () => {
   const loadSubmissions = async (problemId: number): Promise<ProblemSubmission[]> => {
     setSubmissionsLoading(true);
     try {
-      const subs = await problemsService.getSubmissions(problemId);
+      const subs = await problemsService.getSubmissions(
+        problemId,
+        selectedContestId != null ? Number(selectedContestId) : null,
+      );
       setSubmissions(subs);
       return subs;
     } catch (err) {
@@ -627,8 +632,8 @@ export const ContestsPage: React.FC = () => {
                   }
             }
             canEditRow={(row) => row.canModify}
-            onSingleDelete={selectedContestEnded ? undefined : handleDeleteProblem}
-            onDelete={selectedContestEnded ? undefined : handleBulkDeleteProblems}
+            onSingleDelete={selectedContestEnded || selectedContestRunning ? undefined : handleDeleteProblem}
+            onDelete={selectedContestEnded || selectedContestRunning ? undefined : handleBulkDeleteProblems}
             onAdd={selectedContestEnded ? undefined : () => setIsAddProblemOpen(true)}
             addButtonLabel={t("contest.problems.addButton")}
             searchPlaceholder={t("contest.problems.searchPlaceholder")}
@@ -768,6 +773,7 @@ export const ContestsPage: React.FC = () => {
                 setSelectedContestId(contest.id);
                 setSelectedContestTitle(contest.title);
                 setSelectedContestEnded(contest.status === "Ended");
+                setSelectedContestRunning(contest.status === "Ongoing");
                 void loadContestProblems(contest.id);
               }}
               onDelete={() => handleDeleteContest(contest.id)}

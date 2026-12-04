@@ -11,6 +11,8 @@ export interface ProblemSubmission {
   id: number;
   problemId: number;
   studentId: number;
+  contestId: number | null;
+  contestTitle: string | null;
   studentName: string;
   solutionText: string | null;
   solutionPhotoUrl: string | null;
@@ -54,19 +56,26 @@ export const problemsService = {
     return data.url;
   },
 
+  // A problem can be reused in several contests: the submission is made in (and
+  // belongs to) the contest given here.
   submitSolution: async (
     problemId: number,
-    body: { solutionText?: string; photoFileKey?: string },
+    body: { contestId: number; solutionText?: string; photoFileKey?: string },
   ): Promise<void> => {
     await api.post(`${BASE}/${problemId}/submit`, body);
   },
 
-  getSubmissions: async (problemId: number): Promise<ProblemSubmission[]> => {
-    const { data } = await api.get<Record<string, any>[]>(`${BASE}/${problemId}/submissions`);
+  // With contestId: only that contest's submissions to the problem.
+  getSubmissions: async (problemId: number, contestId?: number | null): Promise<ProblemSubmission[]> => {
+    const { data } = await api.get<Record<string, any>[]>(`${BASE}/${problemId}/submissions`, {
+      params: contestId != null ? { contestId } : undefined,
+    });
     return data.map((s) => ({
       id: Number(s.id ?? s.iD ?? s.ID),
       problemId: Number(s.problemId),
       studentId: Number(s.studentId),
+      contestId: s.contestId != null ? Number(s.contestId) : null,
+      contestTitle: s.contestTitle ?? null,
       studentName: String(s.studentName ?? ""),
       solutionText: s.solutionText ?? null,
       solutionPhotoUrl: s.photoUrl ?? s.solutionPhotoUrl ?? null,

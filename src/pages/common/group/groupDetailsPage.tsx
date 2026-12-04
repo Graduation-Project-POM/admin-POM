@@ -140,6 +140,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
     const [tabsError, setTabsError] = useState<string | null>(null);
     const [selectedContest, setSelectedContest] = useState<ContestData | null>(null);
     const selectedContestEnded = selectedContest?.status === 'Ended';
+    // Problems can be edited but not removed while the contest is running.
+    const selectedContestRunning = selectedContest?.status === 'Ongoing';
     
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [isEditOpen, setIsEditOpen] = useState(false);
@@ -181,7 +183,10 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
     const loadSubmissions = async (problemId: number): Promise<ProblemSubmission[]> => {
         setSubmissionsLoading(true);
         try {
-            const subs = await problemsService.getSubmissions(problemId);
+            const subs = await problemsService.getSubmissions(
+                problemId,
+                selectedContest ? Number(selectedContest.id) : null,
+            );
             setSubmissions(subs);
             return subs;
         } catch (err) {
@@ -315,7 +320,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
             void Promise.all(
                 mapped.map(async (prob) => {
                     try {
-                        const subs = await problemsService.getSubmissions(Number(prob.id));
+                        const subs = await problemsService.getSubmissions(Number(prob.id), Number(contestId));
                         return { id: prob.id, ...submissionStats(subs) };
                     } catch {
                         return null;
@@ -524,6 +529,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                     problemId={detailProblemId}
                     onBack={() => setDetailProblemId(null)}
                     source="contest"
+                    contestId={Number(selectedContest.id)}
                 />
             </StyledContainer>
         );
@@ -622,8 +628,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                     onAdd={selectedContestEnded ? undefined : () => setIsCreateProblemOpen(true)}
                     onEdit={selectedContestEnded ? undefined : (row) => { void handleOpenEditProblem(row); }}
                     canEditRow={(row) => row.canModify}
-                    onSingleDelete={selectedContestEnded ? undefined : handleSingleDeleteProblem}
-                    onDelete={selectedContestEnded ? undefined : handleBulkDeleteProblems}
+                    onSingleDelete={selectedContestEnded || selectedContestRunning ? undefined : handleSingleDeleteProblem}
+                    onDelete={selectedContestEnded || selectedContestRunning ? undefined : handleBulkDeleteProblems}
                     addButtonLabel={t('group.details.addProblem')}
                     searchPlaceholder={t('group.details.searchProblems')}
                 />

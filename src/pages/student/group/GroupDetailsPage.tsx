@@ -316,7 +316,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
   };
 
   const handleSubmitSolution = async () => {
-    if (!selectedProblem) return;
+    if (!selectedProblem || !selectedContest) return;
     if (uploadingImage || submittingSolution) return;
     if (!solutionText.trim() && !solutionImage) {
       setSubmitError(t('student.groupDetails.solutionRequired', 'Provide a text solution or an image'));
@@ -326,6 +326,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
     setSubmittingSolution(true);
     try {
       await problemsService.submitSolution(Number(selectedProblem.id), {
+        contestId: Number(selectedContest.id),
         solutionText: solutionText.trim() || undefined,
         photoFileKey: solutionImage || undefined,
       });
