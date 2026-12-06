@@ -163,6 +163,18 @@ export default function Login() {
               }}
             />
 
+            <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 1 }}>
+              <Link
+                component="button"
+                type="button"
+                variant="body2"
+                onClick={() => navigate("/credentials/forgot-password")}
+                sx={linkStyles}
+              >
+                {t("login.forgotPasswordLink")}
+              </Link>
+            </Box>
+
             <Button
               type="submit"
               fullWidth

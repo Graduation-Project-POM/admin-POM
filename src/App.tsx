@@ -29,6 +29,8 @@ import StudentGroupsPage from "./pages/student/group/GroupsPage";
 import StudentDashboardPage from "./pages/student/dashboard/dashboard";
 import Signup from "./components/Credentials/signup/signup";
 import Login from "./components/Credentials/Login/login";
+import ForgotPassword from "./components/Credentials/ForgotPassword/forgotPassword";
+import ResetPassword from "./components/Credentials/ResetPassword/resetPassword";
 import { AuthProvider, useAuth } from "./services/AuthContext";
 import { DirectionProvider } from "./providers/DirectionProvider";
 
@@ -46,6 +48,8 @@ function AppRoutes() {
     <Routes>
       <Route path="/credentials/login" element={<Login />} />
       <Route path="/credentials/signup" element={<Signup />} />
+      <Route path="/credentials/forgot-password" element={<ForgotPassword />} />
+      <Route path="/credentials/reset-password" element={<ResetPassword />} />
 
       <Route
         path="/*"

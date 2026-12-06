@@ -118,3 +118,20 @@ export const signupUser = async (data: SignupInput) => {
   const response = await api.post("/User/register", data);
   return response.data;
 };
+// Sends a reset link to the account's email. The backend answers the same way
+// whether or not the email exists, so the page never reveals which emails are
+// registered.
+export const requestPasswordReset = async (email: string) => {
+  const response = await api.post("/Auth/forgot-password", { email });
+  return response.data;
+};
+
+// Sets a new password using the token from the emailed link.
+export const resetPassword = async (data: {
+  email: string;
+  token: string;
+  newPassword: string;
+}) => {
+  const response = await api.post("/Auth/reset-password", data);
+  return response.data;
+};
