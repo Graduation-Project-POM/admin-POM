@@ -52,8 +52,15 @@ export interface ProblemDetail {
   topic: string;
   photoUrl: string | null;
   isPublished: boolean;
-  points: number;                
-  solvedCount: number;         
+  points: number;
+  solvedCount: number;
+  /** Root problem of this version's lineage; null for an original problem. */
+  originProblemId: number | null;
+  /** 1 for an original problem, 2+ for later versions. */
+  versionNumber: number;
+  /** Content frozen because a contest relies on it; edit through a new version. */
+  isProtected: boolean;
+  canModify: boolean;
 }
 
 export interface UpdateProblemInput {

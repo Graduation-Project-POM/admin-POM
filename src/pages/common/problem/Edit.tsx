@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Stack, Alert } from '@mui/material';
+import { Stack, Alert, Box, Chip } from '@mui/material';
+import { Lock, CopyPlus } from 'lucide-react';
 import { ModalWrapper } from '../../../components/common/modal/ModalWrapper';
 import { FormField } from '../../../components/ui/Forms/FormField';
 import { ImageUploadField } from '../../../components/ui/Forms/ImageUploadField';
@@ -10,6 +11,8 @@ import { ProblemExamplesEditor } from './ProblemExamplesEditor';
 import { DIFFICULTY_LABEL } from '../../../types/problem';
 import type { ProblemExample } from '../../../types/problem';
 import { problemsService } from '../../../services/problemsService';
+import { createProblemVersion } from '../../../services/problemService';
+import { neutral, statusTone } from '../../../theme';
 
 export interface ProblemEditValues {
   id: number | string;
@@ -48,6 +51,8 @@ interface EditProblemProps {
   problem: EditProblemSource | null;
   onSave: (data: ProblemEditValues) => void | Promise<void>;
   requireStatus?: boolean;
+  /** Called after a new version of a protected problem was created (the form then edits it). */
+  onVersionCreated?: (newProblemId: number) => void;
 }
 
 type FieldConfig = {
@@ -78,6 +83,7 @@ const EditProblem = ({
   problem,
   onSave,
   requireStatus = true,
+  onVersionCreated,
 }: EditProblemProps) => {
   const { t } = useTranslation();
   const [formData, setFormData] = useState<Omit<ProblemEditValues, 'isPublished'>>(emptyForm);
@@ -91,6 +97,14 @@ const EditProblem = ({
   // server on open. Saving waits for it so blank fields can't overwrite real data.
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  // A protected problem (used by a contest) is read-only; changes go into a new version.
+  const [isProtected, setIsProtected] = useState(false);
+  const [canModify, setCanModify] = useState(false);
+  const [versionNumber, setVersionNumber] = useState(1);
+  // Set once a new version was created: the form then loads and edits that problem.
+  const [versionId, setVersionId] = useState<number | null>(null);
+  const [versionBusy, setVersionBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
 
   // The form is long and the submit button sits at the bottom; bring a new error into view.
@@ -103,6 +117,10 @@ const EditProblem = ({
   useEffect(() => {
     if (open && problem) {
       setError(null);
+      setNotice(null);
+      setVersionId(null);
+      setIsProtected(false);
+      setVersionNumber(1);
       setOpenCount((n) => n + 1);
       setFormData({
         id: problem.id ?? 0,
@@ -122,7 +140,7 @@ const EditProblem = ({
     }
   }, [open, problem]);
 
-  const problemId = problem?.id != null ? Number(problem.id) : NaN;
+  const problemId = versionId ?? (problem?.id != null ? Number(problem.id) : NaN);
   useEffect(() => {
     if (!open || !Number.isFinite(problemId) || problemId <= 0) return;
     let ignore = false;
@@ -144,6 +162,9 @@ const EditProblem = ({
           points: detail.points,
         });
         setStatus(detail.isPublished ? 'published' : 'draft');
+        setIsProtected(detail.isProtected);
+        setCanModify(detail.canModify);
+        setVersionNumber(detail.versionNumber);
       })
       .catch((err: unknown) => {
         if (ignore) return;
@@ -171,8 +192,27 @@ const EditProblem = ({
     setStatusTouched(true);
   };
 
+  const handleCreateVersion = async () => {
+    if (!Number.isFinite(problemId)) return;
+    setError(null);
+    setNotice(null);
+    setVersionBusy(true);
+    try {
+      const version = await createProblemVersion(problemId);
+      setVersionId(version.id);
+      setOpenCount((n) => n + 1);
+      setNotice(t('integrationProblem.protected.versionCreated', { n: version.versionNumber }));
+      onVersionCreated?.(version.id);
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, t('integrationProblem.protected.createVersionFailed')));
+    } finally {
+      setVersionBusy(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isProtected) return;
     if (requireStatus && status === '') {
       setStatusTouched(true);
       setError(t('problem.form.statusRequired'));
@@ -209,6 +249,7 @@ const EditProblem = ({
   ];
 
   const statusInvalid = requireStatus && statusTouched && status === '';
+  const readOnly = isProtected;
 
   return (
     <ModalWrapper
@@ -223,6 +264,60 @@ const EditProblem = ({
             {error}
           </Alert>
         )}
+        {notice && (
+          <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice(null)}>
+            {notice}
+          </Alert>
+        )}
+        {(isProtected || versionNumber > 1) && (
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+            {isProtected && (
+              <Chip
+                icon={<Lock size={12} />}
+                label={t('integrationProblem.protected.badge')}
+                size="small"
+                sx={{ fontWeight: 600, bgcolor: statusTone.warning.bg, color: statusTone.warning.fg }}
+              />
+            )}
+            {versionNumber > 1 && (
+              <Chip
+                label={t('integrationProblem.protected.version', { n: versionNumber })}
+                size="small"
+                sx={{ fontWeight: 600, bgcolor: neutral[100], color: neutral[700] }}
+              />
+            )}
+          </Box>
+        )}
+        {isProtected && (
+          <Alert
+            severity="info"
+            sx={{ mb: 2 }}
+            action={
+              canModify ? (
+                <Button
+                  type="button"
+                  variantType="outline"
+                  size="small"
+                  startIcon={<CopyPlus size={14} />}
+                  onClick={() => void handleCreateVersion()}
+                  disabled={versionBusy || loading}
+                >
+                  {versionBusy
+                    ? t('integrationProblem.protected.creatingVersion')
+                    : t('integrationProblem.protected.createVersion')}
+                </Button>
+              ) : undefined
+            }
+          >
+            {t('integrationProblem.protected.editNotice')}
+          </Alert>
+        )}
+        {/* A disabled fieldset also locks the native inputs and buttons inside. */}
+        <Box
+          component="fieldset"
+          disabled={readOnly}
+          sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}
+        >
         <Stack spacing={3} sx={{ mt: 1 }}>
           {fields.map((field) => (
             <FormField
@@ -237,6 +332,7 @@ const EditProblem = ({
               options={field.options}
               multiline={field.type === "textarea"}
               rows={field.rows}
+              disabled={readOnly}
             />
           ))}
           <ProblemExamplesEditor
@@ -253,6 +349,7 @@ const EditProblem = ({
               required
               nativeRequired={false}
               displayEmpty
+              disabled={readOnly}
               error={statusInvalid}
               helperText={statusInvalid ? t('problem.form.statusRequired') : undefined}
               options={[
@@ -271,6 +368,7 @@ const EditProblem = ({
               setFormData((prev) => ({ ...prev, points: Number(e.target.value) }))
             }
             required
+            disabled={readOnly}
             placeholder="100"
             helperText={t("problem.form.pointsHelp", "Between 1 and 1000")}
           />
@@ -279,11 +377,15 @@ const EditProblem = ({
             label={t("problem.form.image", "Problem image (optional)")}
             value={formData.imageUrl}
             onChange={(url) => setFormData((prev) => ({ ...prev, imageUrl: url }))}
+            disabled={readOnly}
           />
         </Stack>
-        <Button sx={{ mt: 3 }} variantType="default" type="submit" disabled={submitting || loading || loadFailed}>
-          {submitting || loading ? t("common.loading") : t("problem.form.saveChanges")}
-        </Button>
+        </Box>
+        {!readOnly && (
+          <Button sx={{ mt: 3 }} variantType="default" type="submit" disabled={submitting || loading || loadFailed}>
+            {submitting || loading ? t("common.loading") : t("problem.form.saveChanges")}
+          </Button>
+        )}
       </form>
     </ModalWrapper>
   );

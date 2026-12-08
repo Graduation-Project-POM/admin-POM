@@ -15,12 +15,14 @@ import { getApiErrorMessage } from '../../../utils/apiError';
 import {
   getProblemById,
   getStudentProblemSolutions,
+  getBankSubmissionLimit,
   difficultyIdToLabel,
   type BackendProblem,
+  type BankSubmissionLimit,
   type Submission,
   type SubmissionLists,
 } from '../../../services/problemService';
-import { resolveMediaUrl } from '../../../utils/media';
+import { MediaImage } from '../../../components/common/MediaImage';
 import { SubmitSolutionModal } from './SubmitSolutionModal';
 import { CommunitySubmissionCard } from './CommunitySubmissionCard';
 import { ProblemDiscussion } from '../../../components/discussion/ProblemDiscussion';
@@ -50,6 +52,8 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [solveOpen, setSolveOpen] = useState(false);
+  // Problem Bank attempts left (null while unknown or unavailable).
+  const [limit, setLimit] = useState<BankSubmissionLimit | null>(null);
 
   // Other students' solutions are hidden by default and are only requested
   // from the server once the student asks for them.
@@ -59,6 +63,15 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
   const [othersError, setOthersError] = useState<string | null>(null);
   // Ignores a response that arrives after the student already hid the list again.
   const requestSeq = useRef(0);
+
+  // Informational only; the server enforces the limit when submitting.
+  const loadLimit = useCallback(async () => {
+    try {
+      setLimit(await getBankSubmissionLimit(problemId));
+    } catch {
+      setLimit(null);
+    }
+  }, [problemId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -70,20 +83,22 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
       ]);
       setProblem(prob);
       setMine(tagSubmissions(solutions.mine));
+      if (!prob.bankRestricted && !solutions.bankRestricted) void loadLimit();
     } catch (err: unknown) {
       setError(getApiErrorMessage(err, t('student.problemDetails.notFound')));
     } finally {
       setLoading(false);
     }
-  }, [problemId, t]);
+  }, [problemId, t, loadLimit]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const fetchSolutions = async (includeOthers: boolean) => {
+  // silent: refresh in place (e.g. for expired image links) without the loading state.
+  const fetchSolutions = async (includeOthers: boolean, silent = false) => {
     const seq = ++requestSeq.current;
-    if (includeOthers) {
+    if (includeOthers && !silent) {
       setOthersLoading(true);
       setOthersError(null);
     }
@@ -116,7 +131,16 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
 
   // After the student submits, edits visibility, or deletes one of their own
   // submissions: refresh without changing the toggle state.
-  const refreshSolutions = () => void fetchSolutions(showOthers);
+  const refreshSolutions = () => {
+    void fetchSolutions(showOthers);
+    if (!problem?.bankRestricted) void loadLimit();
+  };
+
+  // Image links expire after a few minutes: fetch fresh ones in place.
+  const refreshMedia = () => void fetchSolutions(showOthers, true);
+  const refreshProblem = () => {
+    getProblemById(problemId).then(setProblem).catch(() => { /* placeholder stays */ });
+  };
 
   if (loading) {
     return (
@@ -135,6 +159,10 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
   }
 
   const difficulty = difficultyIdToLabel(problem.difficulty);
+  // A contest the student takes part in uses this problem: its Problem Bank
+  // solutions, discussion and submitting are unavailable until it is over.
+  const restricted = problem.bankRestricted === true;
+  const limitReached = limit != null && limit.remaining <= 0;
 
   return (
     <Box sx={{ pb: 8 }}>
@@ -174,28 +202,67 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
 
         {problem.photoUrl && (
           <Box sx={{ mt: 3, borderRadius: '12px', overflow: 'hidden', border: `1px solid ${neutral[200]}` }}>
-            <img src={resolveMediaUrl(problem.photoUrl) ?? undefined} alt={problem.title} style={{ width: '100%', height: 'auto', display: 'block' }} />
+            <MediaImage
+              src={problem.photoUrl}
+              alt={problem.title}
+              onExpired={refreshProblem}
+              sx={{ width: '100%', height: 'auto', display: 'block' }}
+            />
           </Box>
         )}
 
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 3 }}>
-          <Button variantType="default" startIcon={<Send size={16} />} onClick={() => setSolveOpen(true)}>
+        {restricted && (
+          <Alert severity="info" sx={{ mt: 3, borderRadius: '12px' }}>
+            <Typography sx={{ fontWeight: 700, fontSize: '14px', mb: 0.5 }}>
+              {t('integrationProblem.bank.restrictedTitle')}
+            </Typography>
+            {t('errors.RESTRICTED_DURING_CONTEST')}
+          </Alert>
+        )}
+
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 1.5, mt: 3, flexWrap: 'wrap' }}>
+          {!restricted && limit && (
+            <Chip
+              label={
+                limitReached
+                  ? t('integrationProblem.bank.limitReached', { limit: limit.limit })
+                  : t('integrationProblem.bank.attemptsLeft', { remaining: limit.remaining, limit: limit.limit })
+              }
+              size="small"
+              sx={{
+                fontWeight: 600,
+                height: 'auto',
+                py: 0.5,
+                '& .MuiChip-label': { whiteSpace: 'normal' },
+                bgcolor: limitReached ? statusTone.warning.bg : neutral[100],
+                color: limitReached ? statusTone.warning.fg : neutral[700],
+              }}
+            />
+          )}
+          <Button
+            variantType="default"
+            startIcon={<Send size={16} />}
+            onClick={() => setSolveOpen(true)}
+            disabled={restricted || limitReached}
+          >
             {t('student.problems.solve')}
           </Button>
         </Box>
       </Paper>
 
-      <Box sx={{ mb: 4 }}>
-        <Button
-          variantType="outline"
-          startIcon={showOthers ? <EyeOff size={16} /> : <Eye size={16} />}
-          onClick={toggleOthers}
-          aria-expanded={showOthers}
-          aria-controls="other-students-solutions"
-        >
-          {showOthers ? t('student.problemDetails.hideOthers') : t('student.problemDetails.showOthers')}
-        </Button>
-      </Box>
+      {!restricted && (
+        <Box sx={{ mb: 4 }}>
+          <Button
+            variantType="outline"
+            startIcon={showOthers ? <EyeOff size={16} /> : <Eye size={16} />}
+            onClick={toggleOthers}
+            aria-expanded={showOthers}
+            aria-controls="other-students-solutions"
+          >
+            {showOthers ? t('student.problemDetails.hideOthers') : t('student.problemDetails.showOthers')}
+          </Button>
+        </Box>
+      )}
 
       {/* The student's own submissions are always shown, whatever the toggle state. */}
       <Typography variant="h5" sx={{ fontWeight: 800, color: neutral[800], mb: 3, display: 'flex', alignItems: 'center', gap: 1.5 }}>
@@ -218,12 +285,13 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
               submission={x.submission}
               source={x.source}
               onChanged={refreshSolutions}
+              onMediaExpired={refreshMedia}
             />
           ))}
         </Box>
       )}
 
-      {showOthers && (
+      {showOthers && !restricted && (
         <Box id="other-students-solutions" sx={{ mt: 4 }}>
           <Typography variant="h5" sx={{ fontWeight: 800, color: neutral[800], mb: 3, display: 'flex', alignItems: 'center', gap: 1.5 }}>
             <Users size={24} color={brand[500]} />
@@ -247,6 +315,7 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
                   key={`${x.source}-${x.submission.id}`}
                   submission={x.submission}
                   source={x.source}
+                  onMediaExpired={refreshMedia}
                 />
               ))}
             </Box>
@@ -254,7 +323,7 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
         </Box>
       )}
 
-      <ProblemDiscussion problemId={problem.id} />
+      {!restricted && <ProblemDiscussion problemId={problem.id} />}
 
       <SubmitSolutionModal
         open={solveOpen}

@@ -13,7 +13,7 @@ import { ModalWrapper } from "../../../components/common/modal/ModalWrapper";
 import { Button } from "../../../components/ui/button/Button";
 import { problemsService } from "../../../services/problemsService";
 import { getApiErrorMessage } from "../../../utils/apiError";
-import { resolveMediaUrl } from "../../../utils/media";
+import { MediaImage } from "../../../components/common/MediaImage";
 import { DIFFICULTY_LABEL } from "../../../types/problem";
 import type { ProblemDetail } from "../../../types/problem";
 import { brand, neutral, statusTone } from '../../../theme';
@@ -69,6 +69,15 @@ const ProblemDetailModal: React.FC<ProblemDetailModalProps> = ({
       cancelled = true;
     };
   }, [open, problemId, t]);
+
+  // The image link expires after a few minutes: fetch a fresh one, keeping the view.
+  const refreshImage = () => {
+    if (problemId == null) return;
+    problemsService
+      .getById(problemId)
+      .then(setProblem)
+      .catch(() => { /* the placeholder stays */ });
+  };
 
   const difficultyLabel = problem
     ? (DIFFICULTY_LABEL[problem.difficulty] ?? "Medium")
@@ -128,10 +137,10 @@ const ProblemDetailModal: React.FC<ProblemDetailModalProps> = ({
           </Box>
 
           {problem.photoUrl && (
-            <Box
-              component="img"
-              src={resolveMediaUrl(problem.photoUrl) ?? undefined}
+            <MediaImage
+              src={problem.photoUrl}
               alt={problem.title}
+              onExpired={refreshImage}
               sx={{
                 width: "100%",
                 maxHeight: 360,
@@ -139,9 +148,6 @@ const ProblemDetailModal: React.FC<ProblemDetailModalProps> = ({
                 borderRadius: "12px",
                 border: `1px solid ${neutral[200]}`,
                 bgcolor: neutral[50],
-              }}
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = "none";
               }}
             />
           )}

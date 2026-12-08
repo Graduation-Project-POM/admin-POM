@@ -24,7 +24,30 @@ export interface BackendProblem {
   submissionCount?: number;
   /** Discussion messages incl. replies; deleting the problem removes them. */
   commentCount?: number;
+  /** Root problem of this version's lineage; null for an original problem. */
+  originProblemId?: number | null;
+  /** 1 for an original problem, 2+ for later versions. */
+  versionNumber?: number;
+  /** Content frozen because a contest relies on it; changes go into a new version. */
+  isProtected?: boolean;
+  /** Student only: a contest they take part in uses this problem, so bank work is paused. */
+  bankRestricted?: boolean;
 }
+
+/** Result of POST /api/Problems/{id}/versions: a new, unpublished problem. */
+export interface ProblemVersion {
+  id: number;
+  sourceProblemId: number;
+  originProblemId: number;
+  versionNumber: number;
+  isPublished: boolean;
+}
+
+/** Creates a new (draft) version of a protected problem. */
+export const createProblemVersion = async (id: number): Promise<ProblemVersion> => {
+  const response = await api.post<ProblemVersion>(`/api/Problems/${id}/versions`);
+  return response.data;
+};
 
 export const Difficulty = {
   Easy: 1,
@@ -90,7 +113,22 @@ export const deleteProblem = async (id: number) => {
 export interface SubmitSolutionPayload {
   solutionText?: string;
   photoFileKey?: string;
+  /** Store as a draft (visible only to the student) instead of publishing it. */
+  saveAsDraft?: boolean;
 }
+
+/** How many Problem Bank submissions the student may still make for a problem. */
+export interface BankSubmissionLimit {
+  problemId: number;
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
+export const getBankSubmissionLimit = async (problemId: number): Promise<BankSubmissionLimit> => {
+  const response = await api.get<BankSubmissionLimit>(`${BASE}/${problemId}/bank/submission-limit`);
+  return response.data;
+};
 
 export const submitSolution = async (
   problemId: number,
@@ -173,6 +211,8 @@ export interface StudentProblemSolutions {
   mine: SubmissionLists;
   /** null unless requested with includeOthers. */
   others: SubmissionLists | null;
+  /** True while a contest the student takes part in uses the problem; bank lists are then empty. */
+  bankRestricted?: boolean;
 }
 
 export const getStudentProblemSolutions = async (

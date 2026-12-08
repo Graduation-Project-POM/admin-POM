@@ -1,0 +1,47 @@
+{
+  "navbar": {
+    "systemSettings": "System settings"
+  },
+  "integrationProblem": {
+    "protected": {
+      "badge": "Protected",
+      "version": "Version {{n}}",
+      "editNotice": "This problem is used by a contest, so its content is frozen and can't be edited. To make changes, create a new version: a separate copy that starts as an unpublished draft. The original problem and its contests stay unchanged.",
+      "createVersion": "Create new version",
+      "creatingVersion": "Creating version...",
+      "versionCreated": "Version {{n}} was created as an unpublished draft. You are now editing it.",
+      "createVersionFailed": "Failed to create a new version."
+    },
+    "bank": {
+      "attemptsLeft": "Attempts left: {{remaining}} of {{limit}}",
+      "limitReached": "You have used all {{limit}} attempts for this problem. Delete one of your submissions to submit again.",
+      "saveAsDraft": "Save as a draft (only you can see it)",
+      "restrictedTitle": "Unavailable during your contest",
+      "restrictedChip": "In your contest"
+    },
+    "grading": {
+      "cancelledNotice": "This contest was cancelled. Its submissions can't be graded.",
+      "loadError": "Failed to load the submissions.",
+      "feedbackLeft": "{{count}} characters left"
+    },
+    "delete": {
+      "partialFailed": "{{failed}} of {{total}} problems could not be deleted. {{reason}}"
+    },
+    "media": {
+      "unavailable": "Image unavailable"
+    },
+    "settings": {
+      "title": "System settings",
+      "subtitle": "Settings that apply to the whole platform",
+      "bankSection": "Problem Bank",
+      "limitLabel": "Maximum submissions per student per problem",
+      "limitHelp": "A whole number from {{min}} to {{max}}. Drafts count towards the limit.",
+      "outOfRange": "Enter a whole number from {{min}} to {{max}}.",
+      "save": "Save",
+      "saving": "Saving...",
+      "saved": "Settings saved.",
+      "loadError": "Failed to load the settings.",
+      "saveError": "Failed to save the settings."
+    }
+  }
+}

@@ -269,16 +269,28 @@ export const ProblemBank: React.FC = () => {
         // Practice allows multiple attempts, so the Solve action is always
         // available; a subtle marker shows when the student has submitted before.
         const submitted = gradeByProblem.has(row.raw.id);
+        // Paused while a contest the student takes part in uses this problem.
+        const restricted = row.raw.bankRestricted === true;
         return (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
             <Button
               variantType="default"
               size="small"
+              disabled={restricted}
+              title={restricted ? t('errors.RESTRICTED_DURING_CONTEST') : undefined}
               onClick={() => setModalProblem(row.raw)}
               sx={{ py: 0.5, px: 2, fontSize: '12px', '&:hover': { color: 'white', backgroundColor: brand[500] } }}
             >
               {submitted ? t('student.problems.solveAgain') : t('student.problems.solve')}
             </Button>
+            {restricted && (
+              <Chip
+                label={t('integrationProblem.bank.restrictedChip')}
+                size="small"
+                title={t('errors.RESTRICTED_DURING_CONTEST')}
+                sx={{ bgcolor: statusTone.warning.bg, color: statusTone.warning.fg, fontWeight: 700, fontSize: '11px', borderRadius: '8px' }}
+              />
+            )}
             {submitted && (
               <Chip
                 label={t('student.problems.submitted')}

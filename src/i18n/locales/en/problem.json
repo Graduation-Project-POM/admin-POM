@@ -43,8 +43,8 @@
       "singleMessage": "Are you sure you want to delete this problem? This action cannot be undone.",
       "bulkTitle": "Delete Problems",
       "bulkMessage": "Are you sure you want to delete {{count}} selected problems? This action cannot be undone.",
-      "singleWithDataMessage": "This problem has {{submissions}} submitted solution(s) and {{comments}} discussion message(s). Deleting it will permanently delete all of them too. This action cannot be undone.",
-      "bulkWithDataMessage": "The {{count}} selected problems have {{submissions}} submitted solution(s) and {{comments}} discussion message(s) in total. Deleting them will permanently delete all of these too. This action cannot be undone.",
+      "singleWithDataMessage": "This problem has {{submissions}} submitted solution(s) and {{comments}} discussion message(s). A problem that has submissions, is used by a contest or has newer versions is archived instead of deleted: it disappears from the problem lists and accepts no new submissions, while its submissions, grades and discussion are kept. Otherwise it is deleted permanently together with its discussion. This action cannot be undone.",
+      "bulkWithDataMessage": "The {{count}} selected problems have {{submissions}} submitted solution(s) and {{comments}} discussion message(s) in total. Problems that have submissions, are used by a contest or have newer versions are archived instead of deleted: they disappear from the problem lists and accept no new submissions, while their submissions, grades and discussion are kept. The others are deleted permanently together with their discussion. This action cannot be undone.",
       "error": "Failed to delete problem"
     },
     "form": {
@@ -113,7 +113,7 @@
       "saving": "Saving...",
       "solution": "Solution",
       "noSolution": "No text solution submitted.",
-      "gradeRange": "Enter a grade between 0 and 100.",
+      "gradeRange": "Enter a grade between 0 and {{max}}.",
       "saveGradeError": "Failed to save grade."
     },
     "detail": {

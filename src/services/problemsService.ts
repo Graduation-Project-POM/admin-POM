@@ -44,6 +44,10 @@ export const problemsService = {
       isPublished: Boolean(data.isPublished),
       points: Number(data.points ?? 100),
       solvedCount: Number(data.solvedCount ?? 0),
+      originProblemId: data.originProblemId != null ? Number(data.originProblemId) : null,
+      versionNumber: Number(data.versionNumber ?? 1),
+      isProtected: Boolean(data.isProtected),
+      canModify: Boolean(data.canModify),
     };
   },
 
