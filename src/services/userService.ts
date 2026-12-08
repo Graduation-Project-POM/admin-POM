@@ -114,6 +114,13 @@ export const deleteUser = async (id: number) => {
 };
 
 // POST /User/{id}/send-activation: sends the activation link again (409 ALREADY_ACTIVATED).
+// OD-57: an administrator starts an e-mail change for an account in use. The answer is
+// neutral; nothing changes until the owner opens the link sent to the new address.
+export const requestUserEmailChange = async (id: number, newEmail: string) => {
+  const response = await api.post<{ message: string }>(`/User/${id}/email-change`, { newEmail });
+  return response.data;
+};
+
 export const sendActivationLink = async (id: number) => {
   const response = await api.post(`/User/${id}/send-activation`);
   return response.data;

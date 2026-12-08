@@ -71,7 +71,9 @@
         "upcoming": "Upcoming",
         "ended": "Ended",
         "cancelled": "Cancelled"
-      }
+      },
+      "backToContests": "Back to my contests",
+      "archivedGroup": "Archived group"
     }
   }
 }

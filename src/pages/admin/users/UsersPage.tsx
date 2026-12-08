@@ -208,6 +208,8 @@ export const AdminUsersPage = () => {
     const raw = rawById.get(row.id);
     return !!raw && isEmailUnconfirmed(raw);
   };
+  // The backend sends no activation link to a deactivated account (409 ACCOUNT_INACTIVE).
+  const canResendActivation = (row: User) => isUnconfirmedRow(row) && rawById.get(row.id)?.isActive !== false;
 
   const handleDelete = (selectedIds: string[]) => {
     if (selectedIds.length === 0) return;
@@ -349,7 +351,7 @@ export const AdminUsersPage = () => {
               key: "resend-activation",
               label: t("admin.users.activation.resend"),
               icon: <Mail size={16} />,
-              show: isUnconfirmedRow,
+              show: canResendActivation,
               onClick: (row: User) => void handleResendActivation(row),
             },
           ]}

@@ -5,7 +5,7 @@ import { Button } from "../../../components/ui/button/Button";
 import { FormField } from "../../../components/ui/Forms/FormField";
 import { Label } from "../../../components/ui/label/Label";
 import { useTranslation } from "react-i18next";
-import { updateUser, roleNameToId, type BackendUser } from "../../../services/userService";
+import { updateUser, roleNameToId, requestUserEmailChange, type BackendUser } from "../../../services/userService";
 import { getApiErrorCode, getApiErrorMessage } from "../../../utils/apiError";
 import { isPhoneTaken, normalizePhone } from "../../../utils/phone";
 import { brand, statusTone } from '../../../theme';
@@ -82,6 +82,32 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const emailEditable = Boolean(userData?.emailUnconfirmed);
+  // E-mail change for an account in use (OD-57): a link goes to the new address.
+  const [emailChangeOpen, setEmailChangeOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [emailChangeSending, setEmailChangeSending] = useState(false);
+  const [emailChangeResult, setEmailChangeResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const sendEmailChange = async () => {
+    if (!userData) return;
+    const address = newEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      setEmailChangeResult({ ok: false, text: t("admin.users.form.validation.emailInvalid") });
+      return;
+    }
+    setEmailChangeSending(true);
+    setEmailChangeResult(null);
+    try {
+      await requestUserEmailChange(userData.id, address);
+      setEmailChangeResult({ ok: true, text: t("admin.users.emailChange.sent") });
+      setNewEmail("");
+      setEmailChangeOpen(false);
+    } catch (err) {
+      setEmailChangeResult({ ok: false, text: getApiErrorMessage(err, t("admin.users.emailChange.failed")) });
+    } finally {
+      setEmailChangeSending(false);
+    }
+  };
 
   // Refill every time the form opens, so cancelled changes don't come back.
   useEffect(() => {
@@ -316,6 +342,43 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
             ),
           )}
         </Box>
+        {!emailEditable && userData && (
+          <Box sx={{ mt: 3 }}>
+            {emailChangeResult && (
+              <Alert severity={emailChangeResult.ok ? "info" : "error"} sx={{ mb: 2 }}>
+                {emailChangeResult.text}
+              </Alert>
+            )}
+            {emailChangeOpen ? (
+              <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start", flexWrap: "wrap" }}>
+                <Box sx={{ flex: "1 1 260px" }}>
+                  <FormField
+                    type="email"
+                    label={t("admin.users.emailChange.newAddress")}
+                    name="newEmail"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    helperText={t("admin.users.emailChange.hint")}
+                    autoComplete="off"
+                    inputDir="ltr"
+                  />
+                </Box>
+                <Box sx={{ display: "flex", gap: 1, pt: 3.5 }}>
+                  <Button variantType="default" type="button" onClick={sendEmailChange} disabled={emailChangeSending || !newEmail.trim()}>
+                    {emailChangeSending ? t("common.loading") : t("admin.users.emailChange.send")}
+                  </Button>
+                  <Button variantType="outline" type="button" onClick={() => { setEmailChangeOpen(false); setNewEmail(""); }}>
+                    {t("buttons.cancel")}
+                  </Button>
+                </Box>
+              </Box>
+            ) : (
+              <Button variantType="outline" type="button" onClick={() => { setEmailChangeOpen(true); setEmailChangeResult(null); }}>
+                {t("admin.users.emailChange.open")}
+              </Button>
+            )}
+          </Box>
+        )}
         <Button sx={{ mt: 3 }} variantType="default" type="submit" disabled={submitting}>
           {submitting ? t("common.loading") : t("buttons.edit")}
         </Button>

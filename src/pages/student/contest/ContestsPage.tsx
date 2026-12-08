@@ -33,6 +33,13 @@ const toGroupData = (g: Group): GroupData => ({
   progress: 0,
 });
 
+// Stand-in for a group the student no longer sees (archived): no id, so the contest
+// view requests no group-level data.
+const unlistedGroup = (name: string, startDate: string): GroupData => ({
+  ...toGroupData({ id: 0, name, description: '', studentCount: 0, trainerId: 0, startDate } as Group),
+  id: '',
+});
+
 // Sections in the order a student needs them.
 const SECTIONS: { status: ContestStatusLabel; key: string }[] = [
   { status: 'Ongoing', key: 'student.contests.sections.ongoing' },
@@ -57,6 +64,11 @@ export const StudentContestsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [opened, setOpened] = useState<{ group: GroupData; contest: ContestData } | null>(null);
+
+  // Contests of an archived group (not in /Group/my) open on their own; the backend
+  // still decides what the student may see (own history only when no longer eligible).
+  const groupFor = (c: ContestData): GroupData =>
+    groupOf[c.id] ?? unlistedGroup(t('student.contests.archivedGroup'), c.startDate);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,8 +107,8 @@ export const StudentContestsPage: React.FC = () => {
 
         // Open the requested contest straight away when it can be opened.
         const target = targetId ? list.find((c) => c.id === targetId) : undefined;
-        if (target && target.status !== 'Upcoming' && map[target.id]) {
-          setOpened({ group: map[target.id], contest: target });
+        if (target && target.status !== 'Upcoming') {
+          setOpened({ group: map[target.id] ?? unlistedGroup(t('student.contests.archivedGroup'), target.startDate), contest: target });
         }
 
         // Problem count and difficulty, as on the group page (GET /Contest/{id}
@@ -144,6 +156,7 @@ export const StudentContestsPage: React.FC = () => {
         group={opened.group}
         initialContest={opened.contest}
         onBack={() => setOpened(null)}
+        contestOnly
       />
     );
   }
@@ -176,7 +189,6 @@ export const StudentContestsPage: React.FC = () => {
               </Typography>
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 3 }}>
                 {items.map((c) => {
-                  const group = groupOf[c.id];
                   const highlighted = c.id === targetId;
                   return (
                     <Box
@@ -186,9 +198,7 @@ export const StudentContestsPage: React.FC = () => {
                     >
                       <ContestCard
                         contest={c}
-                        // Contests of a group the student can no longer open
-                        // (an archived group) are listed without an action.
-                        onViewProblems={group ? () => setOpened({ group, contest: c }) : undefined}
+                        onViewProblems={() => setOpened({ group: groupFor(c), contest: c })}
                       />
                     </Box>
                   );

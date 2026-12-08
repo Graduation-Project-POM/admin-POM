@@ -76,6 +76,8 @@ interface GroupDetailsPageProps {
   onBack: () => void;
   // Opens straight on this contest's problems (e.g. from /student/contests).
   initialContest?: ContestData;
+  // Opened from /student/contests: Back returns there instead of to the group page.
+  contestOnly?: boolean;
 }
 
 interface StudentContestProblem {
@@ -98,7 +100,7 @@ interface StudentContestProblem {
   feedback: string;
 }
 
-export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBack, initialContest }) => {
+export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBack, initialContest, contestOnly = false }) => {
   const { t } = useTranslation();
   const [tabValue, setTabValue] = useState(0);
   const [studentSearchQuery, setStudentSearchQuery] = useState('');
@@ -369,8 +371,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
   if (viewingProblems && selectedContest?.status === 'Ongoing') {
     return (
       <StyledContainer>
-        <Button variantType="outline" startIcon={<ArrowLeft size={18} />} onClick={() => setViewingProblems(false)} sx={{ mb: 3 }}>
-          {t('student.groupDetails.backToGroup')}
+        <Button variantType="outline" startIcon={<ArrowLeft size={18} />} onClick={contestOnly ? onBack : () => setViewingProblems(false)} sx={{ mb: 3 }}>
+          {contestOnly ? t('student.contests.backToContests') : t('student.groupDetails.backToGroup')}
         </Button>
         <Paper elevation={0} sx={{ p: 3, borderRadius: '16px', border: `1px solid ${neutral[200]}`, mb: 4, bgcolor: neutral[50] }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
@@ -777,8 +779,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
 
     return (
       <StyledContainer>
-        <Button variantType="outline" startIcon={<ArrowLeft size={18} />} onClick={() => setViewingProblems(false)} sx={{ mb: 3 }}>
-          {t('student.groupDetails.backToGroup')}
+        <Button variantType="outline" startIcon={<ArrowLeft size={18} />} onClick={contestOnly ? onBack : () => setViewingProblems(false)} sx={{ mb: 3 }}>
+          {contestOnly ? t('student.contests.backToContests') : t('student.groupDetails.backToGroup')}
         </Button>
         <Paper elevation={0} sx={{ p: 3, borderRadius: '16px', border: `1px solid ${neutral[200]}`, mb: 4, bgcolor: neutral[50] }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
