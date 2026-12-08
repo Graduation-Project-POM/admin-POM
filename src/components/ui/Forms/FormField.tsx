@@ -33,6 +33,10 @@ interface FormFieldProps {
   nativeRequired?: boolean;
   /** Selects only: render the label of the option whose value is '' (a placeholder). */
   displayEmpty?: boolean;
+  /** Read-only field (shown greyed out, not submitted by the browser's own checks). */
+  disabled?: boolean;
+  /** Text direction of the input itself, e.g. 'ltr' for e-mail addresses in RTL pages. */
+  inputDir?: 'ltr' | 'rtl';
   children?: React.ReactNode;
 }
 
@@ -53,6 +57,8 @@ export const FormField: React.FC<FormFieldProps> = ({
   autoComplete,
   nativeRequired = true,
   displayEmpty = false,
+  disabled,
+  inputDir,
   children,
 }) => {
   const isSelect = select || type === 'select' || Boolean(options);
@@ -81,6 +87,7 @@ export const FormField: React.FC<FormFieldProps> = ({
         multiline={multiline}
         rows={rows}
         select={isSelect}
+        disabled={disabled}
         slotProps={{
           ...(isSelect
             ? {
@@ -98,6 +105,7 @@ export const FormField: React.FC<FormFieldProps> = ({
             'aria-invalid': error || undefined,
             ...(required && !nativeRequired ? { 'aria-required': true } : {}),
             autoComplete,
+            ...(inputDir ? { dir: inputDir } : {}),
           },
         }}
       >

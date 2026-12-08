@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { SharedTable } from "../../../components/ui/table/tables";
-import { Avatar, Typography, Box, Chip } from "@mui/material";
+import { Avatar, Typography, Box, Chip, Alert, Stack } from "@mui/material";
 import { styled } from "@mui/material/styles";
+import { Mail } from "lucide-react";
 import Create from "./Create";
 import Edit from "./Edit";
 import { ConfirmationModal } from "../../../components/common/modal/ConfirmationModal";
+import { ModalWrapper } from "../../../components/common/modal/ModalWrapper";
+import { Button } from "../../../components/ui/button/Button";
 import { useTranslation } from "react-i18next";
 import {
   getUsers,
   deleteUser,
+  deactivateUser,
+  sendActivationLink,
+  isEmailUnconfirmed,
   roleIdToLabel,
   type BackendUser,
 } from "../../../services/userService";
-import { getApiErrorMessage, toDisplayError } from "../../../utils/apiError";
+import { DisplayError, getApiErrorCode, getApiErrorMessage } from "../../../utils/apiError";
 import { neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 
@@ -39,6 +45,17 @@ interface EditUserData {
   role: string;
   profileImageUrl: string;
   isActive: boolean;
+  emailUnconfirmed: boolean;
+}
+
+/** A user the last delete run could not remove, with the translated reason. */
+interface DeleteFailure {
+  user: BackendUser | undefined;
+  id: number;
+  name: string;
+  message: string;
+  // 409 ACCOUNT_HAS_HISTORY on an active account: deactivation is offered instead.
+  canDeactivate: boolean;
 }
 
 const UserCell = styled(Box)({
@@ -89,6 +106,7 @@ export const AdminUsersPage = () => {
     open: boolean;
     title: string;
     message: string;
+    confirmLabel?: string;
     onConfirm: () => void | Promise<unknown>;
   }>({
     open: false,
@@ -96,6 +114,8 @@ export const AdminUsersPage = () => {
     message: "",
     onConfirm: () => { },
   });
+  const [deleteReport, setDeleteReport] = useState<{ total: number; failures: DeleteFailure[] } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -120,13 +140,73 @@ export const AdminUsersPage = () => {
     loadUsers();
   }, [loadUsers]);
 
+  // One request at a time (not in parallel), continuing past failures, so the
+  // admin sees exactly which accounts were not deleted and why.
   const removeUsers = async (ids: string[]) => {
-    try {
-      await Promise.all(ids.map((id) => deleteUser(Number(id))));
-      await loadUsers();
-    } catch (err: unknown) {
-      throw toDisplayError(err, t("admin.users.form.deleteError"));
+    const failures: DeleteFailure[] = [];
+    for (const id of ids) {
+      const userId = Number(id);
+      try {
+        await deleteUser(userId);
+      } catch (err: unknown) {
+        const user = rawUsers.find((u) => u.id === userId);
+        failures.push({
+          user,
+          id: userId,
+          name: user ? `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || user.email : id,
+          message: getApiErrorMessage(err, t("admin.users.form.deleteError")),
+          canDeactivate: getApiErrorCode(err) === "ACCOUNT_HAS_HISTORY" && !!user?.isActive,
+        });
+      }
     }
+    await loadUsers();
+
+    // A single delete that failed for any other reason keeps the old behaviour:
+    // the message is shown inside the confirmation dialog.
+    if (ids.length === 1 && failures.length === 1 && !failures[0].canDeactivate)
+      throw new DisplayError(failures[0].message);
+    if (failures.length > 0) setDeleteReport({ total: ids.length, failures });
+  };
+
+  // Explicit, separately confirmed alternative to deleting an account with history.
+  const handleDeactivateInstead = (failure: DeleteFailure) => {
+    if (!failure.user) return;
+    const user = failure.user;
+    setConfirmConfig({
+      open: true,
+      title: t("admin.users.deactivate.title"),
+      message: t("admin.users.deactivate.message", { name: failure.name }),
+      confirmLabel: t("admin.users.deactivate.confirm"),
+      onConfirm: async () => {
+        await deactivateUser(user);
+        setDeleteReport((prev) => {
+          if (!prev) return prev;
+          const failures = prev.failures.filter((f) => f.id !== failure.id);
+          return failures.length ? { ...prev, failures } : null;
+        });
+        setNotice(t("admin.users.deactivate.done", { name: failure.name }));
+        await loadUsers();
+      },
+    });
+  };
+
+  const handleResendActivation = async (row: User) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await sendActivationLink(Number(row.id));
+      setNotice(t("admin.users.activation.sent", { email: row.email }));
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, t("admin.users.activation.failed")));
+      // e.g. 409 ALREADY_ACTIVATED: the list is out of date.
+      if (getApiErrorCode(err) === "ALREADY_ACTIVATED") void loadUsers();
+    }
+  };
+
+  const rawById = new Map(rawUsers.map((u) => [String(u.id), u]));
+  const isUnconfirmedRow = (row: User) => {
+    const raw = rawById.get(row.id);
+    return !!raw && isEmailUnconfirmed(raw);
   };
 
   const handleDelete = (selectedIds: string[]) => {
@@ -135,6 +215,7 @@ export const AdminUsersPage = () => {
       open: true,
       title: t("admin.users.delete.bulkTitle"),
       message: t("admin.users.delete.bulkMessage", { count: selectedIds.length }),
+      confirmLabel: undefined,
       onConfirm: () => removeUsers(selectedIds),
     });
   };
@@ -144,6 +225,7 @@ export const AdminUsersPage = () => {
       open: true,
       title: t("admin.users.delete.singleTitle"),
       message: t("admin.users.delete.singleMessage"),
+      confirmLabel: undefined,
       onConfirm: () => removeUsers([id]),
     });
   };
@@ -163,6 +245,7 @@ export const AdminUsersPage = () => {
       role: roleIdToLabel(raw.roleID).toUpperCase(),
       profileImageUrl: raw.profileImageUrl ?? "",
       isActive: raw.isActive,
+      emailUnconfirmed: isEmailUnconfirmed(raw),
     });
     setIsEditModalOpen(true);
   };
@@ -180,7 +263,30 @@ export const AdminUsersPage = () => {
         </UserCell>
       ),
     },
-    { id: "email", label: t("admin.users.columns.email") },
+    {
+      id: "email",
+      label: t("admin.users.columns.email"),
+      render: (row: User) => (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+          <Typography component="span" sx={{ fontSize: "inherit" }}>
+            <bdi dir="ltr">{row.email}</bdi>
+          </Typography>
+          {isUnconfirmedRow(row) && (
+            <Chip
+              label={t("admin.users.emailNotVerified")}
+              size="small"
+              sx={{
+                fontSize: "11px",
+                height: 22,
+                fontWeight: 600,
+                backgroundColor: statusTone.warning.bg,
+                color: statusTone.warning.fg,
+              }}
+            />
+          )}
+        </Box>
+      ),
+    },
     { id: "role", label: t("admin.users.columns.role") },
     {
       id: "status",
@@ -222,6 +328,11 @@ export const AdminUsersPage = () => {
       {error && (
         <ErrorState message={error} onClose={() => setError(null)} />
       )}
+      {notice && (
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice(null)}>
+          {notice}
+        </Alert>
+      )}
 
       {loading ? (
         <LoadingState />
@@ -233,6 +344,15 @@ export const AdminUsersPage = () => {
           onDelete={handleDelete}
           onEdit={handleEditClick}
           onSingleDelete={handleSingleDelete}
+          rowActions={[
+            {
+              key: "resend-activation",
+              label: t("admin.users.activation.resend"),
+              icon: <Mail size={16} />,
+              show: isUnconfirmedRow,
+              onClick: (row: User) => void handleResendActivation(row),
+            },
+          ]}
           searchPlaceholder={t("admin.users.searchPlaceholder")}
           addButtonLabel={t("admin.users.createButton")}
         />
@@ -258,12 +378,55 @@ export const AdminUsersPage = () => {
         />
       )}
 
+      <ModalWrapper
+        open={!!deleteReport}
+        onClose={() => setDeleteReport(null)}
+        title={t("admin.users.deleteReport.title")}
+        maxWidth="sm"
+      >
+        {deleteReport && (
+          <Box>
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {t("admin.users.deleteReport.summary", {
+                failed: deleteReport.failures.length,
+                total: deleteReport.total,
+              })}
+            </Alert>
+            <Stack spacing={1.5}>
+              {deleteReport.failures.map((f) => (
+                <Box
+                  key={f.id}
+                  sx={{ p: 1.5, border: `1px solid ${neutral[200]}`, borderRadius: "8px" }}
+                >
+                  <Typography sx={{ fontWeight: 600, color: neutral[800] }}>{f.name}</Typography>
+                  <Typography sx={{ fontSize: "13px", color: neutral[600], mt: 0.5 }}>{f.message}</Typography>
+                  {f.canDeactivate && (
+                    <Button
+                      variantType="outline"
+                      type="button"
+                      sx={{ mt: 1 }}
+                      onClick={() => handleDeactivateInstead(f)}
+                    >
+                      {t("admin.users.deactivate.instead")}
+                    </Button>
+                  )}
+                </Box>
+              ))}
+            </Stack>
+            <Button variantType="default" type="button" sx={{ mt: 3 }} onClick={() => setDeleteReport(null)}>
+              {t("admin.users.deleteReport.close")}
+            </Button>
+          </Box>
+        )}
+      </ModalWrapper>
+
       <ConfirmationModal
         open={confirmConfig.open}
         onClose={() => setConfirmConfig(prev => ({ ...prev, open: false }))}
         onConfirm={confirmConfig.onConfirm}
         title={confirmConfig.title}
         message={confirmConfig.message}
+        confirmLabel={confirmConfig.confirmLabel}
       />
     </Box>
   );

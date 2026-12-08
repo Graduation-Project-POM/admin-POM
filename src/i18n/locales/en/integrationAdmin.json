@@ -1,0 +1,44 @@
+{
+  "admin": {
+    "users": {
+      "emailNotVerified": "E-mail not verified",
+      "created": {
+        "title": "The user was created.",
+        "activationSent": "An activation link was sent to the user's e-mail address. The user opens it to confirm the address and choose a password.",
+        "verificationSent": "A confirmation link was sent to the user's e-mail address.",
+        "verificationSentWithPassword": "A confirmation link was sent to the user's e-mail address. The user must confirm the address first, then change the password you set at their first sign-in.",
+        "done": "Done"
+      },
+      "activation": {
+        "resend": "Resend activation link",
+        "sent": "A new activation link was sent to {{email}}.",
+        "failed": "The activation link could not be sent. Please try again."
+      },
+      "deactivate": {
+        "instead": "Deactivate instead",
+        "title": "Deactivate User",
+        "message": "{{name}} will be signed out on all devices and will no longer be able to sign in. Their history is kept.",
+        "confirm": "Deactivate",
+        "done": "{{name}} was deactivated."
+      },
+      "deleteReport": {
+        "title": "Some users were not deleted",
+        "summary": "{{failed}} of {{total}} selected user(s) could not be deleted. The others were deleted.",
+        "close": "Close"
+      },
+      "form": {
+        "passwordActivationHint": "Optional. Leave blank to send the user an activation link so they choose their own password. If you set one, the user must confirm the e-mail address and change it at first sign-in.",
+        "passwordResetHint": "A new password must be changed by the user at the next sign-in, and the user is signed out on all devices.",
+        "accessChangeHint": "Changing the role or deactivating the account signs the user out on all devices.",
+        "emailLockedHint": "This address is in use and can't be edited here.",
+        "emailCorrectionHint": "Not confirmed yet. You can correct it; a new link is sent to the corrected address."
+      }
+    },
+    "approvals": {
+      "emailNotConfirmed": "E-mail not confirmed"
+    }
+  },
+  "profile": {
+    "emailReadOnlyHint": "To change your e-mail address, go to <settingsLink>Account Settings</settingsLink>."
+  }
+}

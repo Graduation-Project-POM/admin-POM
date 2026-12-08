@@ -41,6 +41,7 @@ export function SharedTable<TRow extends TableRowBase>({
   searchPlaceholder,
   canEditRow,
   canDeleteRow,
+  rowActions = [],
 }: SharedTableProps<TRow>) {
   const { t } = useTranslation();
 
@@ -48,7 +49,8 @@ export function SharedTable<TRow extends TableRowBase>({
   const rowCanDelete = (row: TRow) => !!onSingleDelete && (canDeleteRow ? canDeleteRow(row) : true);
   const rowSelectable = (row: TRow) => (canDeleteRow ? canDeleteRow(row) : true);
   const showSelect = !!onDelete;
-  const showActions = !!onEdit || !!onSingleDelete;
+  const extraActionsFor = (row: TRow) => rowActions.filter((a) => (a.show ? a.show(row) : true));
+  const showActions = !!onEdit || !!onSingleDelete || rowActions.length > 0;
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
@@ -236,7 +238,7 @@ export function SharedTable<TRow extends TableRowBase>({
                   ))}
                   {showActions && (
                   <StyledTableCell align="center">
-                    {(rowCanEdit(row) || rowCanDelete(row)) && (
+                    {(rowCanEdit(row) || rowCanDelete(row) || extraActionsFor(row).length > 0) && (
                       <IconButton
                         size="small"
                         aria-label={t("common.actions")}
@@ -275,6 +277,31 @@ export function SharedTable<TRow extends TableRowBase>({
             />
           </MenuItem>
           )}
+          {currentRow &&
+            extraActionsFor(currentRow).map((action) => (
+              <MenuItem
+                key={action.key}
+                onClick={() => {
+                  action.onClick(currentRow);
+                  handleActionClose();
+                }}
+                sx={{ py: 1, px: 2 }}
+              >
+                {action.icon && (
+                  <ListItemIcon sx={{ minWidth: "32px !important", color: neutral[500] }}>
+                    {action.icon}
+                  </ListItemIcon>
+                )}
+                <ListItemText
+                  primary={action.label}
+                  slotProps={{
+                    primary: {
+                      sx: { fontSize: "14px", fontWeight: 600, color: neutral[800] },
+                    },
+                  }}
+                />
+              </MenuItem>
+            ))}
           {currentRow && rowCanDelete(currentRow) && (
           <MenuItem
             onClick={handleDelete}

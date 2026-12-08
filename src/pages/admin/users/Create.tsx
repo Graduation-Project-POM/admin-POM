@@ -1,14 +1,14 @@
 import { useState } from "react";
-import { Box, Alert, Switch, Typography } from "@mui/material";
+import { Box, Alert, Switch } from "@mui/material";
 import { ModalWrapper } from "../../../components/common/modal/ModalWrapper";
 import { Button } from "../../../components/ui/button/Button";
 import { FormField } from "../../../components/ui/Forms/FormField";
 import { Label } from "../../../components/ui/label/Label";
 import { useTranslation } from "react-i18next";
-import { createUser, roleNameToId, type BackendUser } from "../../../services/userService";
+import { createUser, roleNameToId, type BackendUser, type CreateUserResponse } from "../../../services/userService";
 import { getApiErrorCode, getApiErrorMessage } from "../../../utils/apiError";
 import { isPhoneTaken, normalizePhone } from "../../../utils/phone";
-import { brand, neutral } from '../../../theme';
+import { brand } from '../../../theme';
 
 interface UserFormData {
   firstName: string;
@@ -61,10 +61,9 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
-  // Set when the password was left blank and the server generated one; the
-  // modal then shows it once so the admin can pass it on.
-  const [generatedPassword, setGeneratedPassword] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  // Set after a successful create: which e-mail the backend sent, and whether
+  // the admin chose the password (the user must then change it at first sign-in).
+  const [created, setCreated] = useState<{ result: CreateUserResponse; passwordSet: boolean } | null>(null);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
@@ -89,19 +88,8 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
     setFormData(initialFormData);
     setError(null);
     setErrors({});
-    setGeneratedPassword(null);
-    setCopied(false);
+    setCreated(null);
     onClose();
-  };
-
-  const copyGeneratedPassword = async () => {
-    if (!generatedPassword) return;
-    try {
-      await navigator.clipboard.writeText(generatedPassword);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
   };
 
   // Per-field validation (mirrors the backend CreateUserDTO rules).
@@ -126,7 +114,7 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
 
     if (!formData.role) e.role = t("admin.users.form.validation.roleRequired");
 
-    // Password is optional: left blank, the server generates a secure one.
+    // Password is optional: left blank, the user gets an activation link and chooses one.
     if (formData.password || formData.confirmPassword) {
       if (formData.password.length < 8) e.password = t("admin.users.form.validation.passwordShort");
       if (!formData.confirmPassword) e.confirmPassword = t("admin.users.form.validation.confirmPasswordRequired");
@@ -160,8 +148,7 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
         profileImageUrl: "",
       });
       onSuccess?.();
-      if (result.generatedPassword) setGeneratedPassword(result.generatedPassword);
-      else handleClose();
+      setCreated({ result, passwordSet: Boolean(formData.password) });
     } catch (err) {
       if (getApiErrorCode(err) === "PHONE_EXISTS")
         setErrors((prev) => ({ ...prev, phone: t("admin.users.form.validation.phoneTaken") }));
@@ -201,7 +188,7 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
       name: "password",
       label: t("form.labels.password"),
       type: "password",
-      helperText: t("admin.users.form.passwordGenerateHint"),
+      helperText: t("admin.users.form.passwordActivationHint"),
     },
     { name: "confirmPassword", label: t("form.labels.confirmPassword"), type: "password" },
     { name: "isActive", label: t("admin.users.form.activeAccount"), type: "switch" },
@@ -214,38 +201,26 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
       title={t("admin.users.form.createTitle")}
       maxWidth="md"
     >
-      {generatedPassword ? (
+      {created ? (
         <Box>
           <Alert severity="success" sx={{ mb: 2 }}>
-            {t("admin.users.form.generatedPassword.message")}
+            {t("admin.users.created.title")}
           </Alert>
-          <Typography sx={{ fontSize: "13px", fontWeight: 600, color: neutral[600], mb: 1 }}>
-            {t("admin.users.form.generatedPassword.label")}
-          </Typography>
-          <Box
-            dir="ltr"
-            sx={{
-              p: 2,
-              borderRadius: "8px",
-              border: `1px solid ${neutral[200]}`,
-              bgcolor: neutral[50],
-              fontSize: "18px",
-              fontWeight: 600,
-              letterSpacing: "0.05em",
-              wordBreak: "break-all",
-              userSelect: "all",
-            }}
-          >
-            {generatedPassword}
-          </Box>
-          <Box sx={{ display: "flex", gap: 1.5, mt: 3 }}>
-            <Button variantType="outline" type="button" onClick={copyGeneratedPassword}>
-              {copied ? t("admin.users.form.generatedPassword.copied") : t("admin.users.form.generatedPassword.copy")}
-            </Button>
-            <Button variantType="default" type="button" onClick={handleClose}>
-              {t("admin.users.form.generatedPassword.done")}
-            </Button>
-          </Box>
+          {created.result.activationEmailSent && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {t("admin.users.created.activationSent")}
+            </Alert>
+          )}
+          {created.result.verificationEmailSent && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              {created.passwordSet
+                ? t("admin.users.created.verificationSentWithPassword")
+                : t("admin.users.created.verificationSent")}
+            </Alert>
+          )}
+          <Button variantType="default" type="button" onClick={handleClose}>
+            {t("admin.users.created.done")}
+          </Button>
         </Box>
       ) : (
       <form onSubmit={handleSubmit} noValidate>
@@ -294,6 +269,7 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
                 error={!!errors[field.name]}
                 autoComplete={field.type === "password" ? "new-password" : undefined}
                 helperText={errors[field.name] ?? field.helperText}
+                inputDir={field.type === "email" ? "ltr" : undefined}
               />
             ),
           )}

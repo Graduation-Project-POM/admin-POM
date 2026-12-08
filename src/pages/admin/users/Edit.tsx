@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Box, Alert, Switch } from "@mui/material";
+import { Box, Alert, Chip, Switch } from "@mui/material";
 import { ModalWrapper } from "../../../components/common/modal/ModalWrapper";
 import { Button } from "../../../components/ui/button/Button";
 import { FormField } from "../../../components/ui/Forms/FormField";
@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { updateUser, roleNameToId, type BackendUser } from "../../../services/userService";
 import { getApiErrorCode, getApiErrorMessage } from "../../../utils/apiError";
 import { isPhoneTaken, normalizePhone } from "../../../utils/phone";
-import { brand } from '../../../theme';
+import { brand, statusTone } from '../../../theme';
 
 interface UserFormData {
   id: number;
@@ -22,6 +22,9 @@ interface UserFormData {
   role: string;
   profileImageUrl?: string;
   isActive: boolean;
+  // The account never proved its e-mail address (not verified, not exempt). Only then
+  // may an administrator correct the address here (backend: 409 EMAIL_CHANGE_UNAVAILABLE).
+  emailUnconfirmed?: boolean;
 }
 
 // Password fields live outside UserFormData: they start blank and are only
@@ -49,6 +52,7 @@ type FieldConfig = {
   required?: boolean;
   placeholder?: string;
   helperText?: string;
+  disabled?: boolean;
   options?: { label: string; value: string }[];
 };
 
@@ -77,6 +81,7 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const emailEditable = Boolean(userData?.emailUnconfirmed);
 
   // Refill every time the form opens, so cancelled changes don't come back.
   useEffect(() => {
@@ -131,7 +136,9 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
     if (!v(formData.userName)) e.userName = t("admin.users.form.validation.userNameRequired");
     else if (v(formData.userName).length < 4) e.userName = t("admin.users.form.validation.userNameShort");
 
-    if (!v(formData.email)) e.email = t("admin.users.form.validation.emailRequired");
+    if (!emailEditable) {
+      // Read-only: the stored address is sent back unchanged.
+    } else if (!v(formData.email)) e.email = t("admin.users.form.validation.emailRequired");
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v(formData.email)))
       e.email = t("admin.users.form.validation.emailInvalid");
 
@@ -168,7 +175,8 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
         middleName: formData.middleName || "",
         lastName: formData.lastName,
         userName: formData.userName,
-        email: formData.email,
+        // An address in use can't be edited here; always send the stored one back.
+        email: emailEditable ? formData.email.trim() : (userData?.email ?? formData.email),
         phoneNumber: normalizePhone(formData.phone) ?? undefined,
         gender: formData.gender || undefined,
         profileImageUrl: formData.profileImageUrl || "",
@@ -199,13 +207,23 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
     { name: "middleName", label: t("admin.users.form.middleName"), type: "text" },
     { name: "lastName", label: t("admin.users.form.lastName"), type: "text", required: true },
     { name: "userName", label: t("admin.users.form.userName"), type: "text", required: true },
-    { name: "email", label: t("admin.users.form.emailAddress"), type: "email", required: true },
+    {
+      name: "email",
+      label: t("admin.users.form.emailAddress"),
+      type: "email",
+      required: true,
+      disabled: !emailEditable,
+      helperText: emailEditable
+        ? t("admin.users.form.emailCorrectionHint")
+        : t("admin.users.form.emailLockedHint"),
+    },
     { name: "phone", label: t("form.labels.phone"), type: "text" },
     {
       name: "role",
       label: t("admin.users.form.userRole"),
       type: "select",
       required: true,
+      helperText: t("admin.users.form.accessChangeHint"),
       options: [
         { label: t("admin.users.form.roles.student"), value: "STUDENT" },
         { label: t("admin.users.form.roles.trainer"), value: "TRAINER" },
@@ -225,7 +243,7 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
       name: "password",
       label: t("form.labels.password"),
       type: "password",
-      helperText: t("admin.users.form.passwordKeepHint"),
+      helperText: `${t("admin.users.form.passwordKeepHint")} ${t("admin.users.form.passwordResetHint")}`,
     },
     { name: "confirmPassword", label: t("form.labels.confirmPassword"), type: "password" },
     { name: "isActive", label: t("admin.users.form.activeAccount"), type: "switch" },
@@ -243,6 +261,13 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
           <Alert severity="error" sx={{ mb: 2 }}>
             {error}
           </Alert>
+        )}
+        {emailEditable && (
+          <Chip
+            label={t("admin.users.emailNotVerified")}
+            size="small"
+            sx={{ mb: 2, fontWeight: 600, bgcolor: statusTone.warning.bg, color: statusTone.warning.fg }}
+          />
         )}
         <Box
           sx={{
@@ -285,6 +310,8 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
                 error={!!errors[field.name]}
                 autoComplete={field.type === "password" ? "new-password" : undefined}
                 helperText={errors[field.name] ?? field.helperText}
+                disabled={field.disabled}
+                inputDir={field.type === "email" ? "ltr" : undefined}
               />
             ),
           )}
