@@ -6,10 +6,14 @@ export interface MyStudentProfile {
   city: string;
   schoolName: string;
   nationalId: string;
-  problemSolved: number;
-  score: number;
-  totalPoints: number;   
-  rank: number;         
+  // Statistics: null when the caller may not see them; rank null = not ranked.
+  bankSolved: number | null;
+  contestSolved: number | null;
+  totalSolved: number | null;
+  problemSolved: number | null;
+  score: number | null;
+  totalPoints: number | null;
+  rank: number | null;
   joinYear: string;
   isAccepted: boolean;
   basicUser?: {
@@ -66,13 +70,25 @@ export interface StudentProfile {
   city: string;
   schoolName: string;
   nationalId: string;
-  problemSolved: number;
-  score: number;
-  totalPoints: number;   
-  rank: number;         
+  // Statistics (global). All null when the caller may not see the student's
+  // results (e.g. a trainer outside the student's groups); rank null = not ranked.
+  bankSolved: number | null;
+  contestSolved: number | null;
+  totalSolved: number | null;
+  problemSolved: number | null;
+  score: number | null;
+  totalPoints: number | null;
+  rank: number | null;
   joinYear: string;
   isAccepted: boolean;
 }
+
+// Keeps null/undefined as null (unknown or hidden) instead of turning it into 0.
+const numOrNull = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
 
 const toStudentOption = (s: Record<string, any>): StudentOption => {
   const u = s.basicUser ?? {};
@@ -135,10 +151,13 @@ export const studentService = {
       city: data.city ?? "",
       schoolName: data.schoolName ?? "",
       nationalId: data.nationalId ?? "",
-      problemSolved: Number(data.problemSolved ?? 0),
-      score: Number(data.score ?? 0),
-      totalPoints: Number(data.totalPoints ?? 0),
-      rank: Number(data.rank ?? 0),
+      bankSolved: numOrNull(data.bankSolved),
+      contestSolved: numOrNull(data.contestSolved),
+      totalSolved: numOrNull(data.totalSolved ?? data.problemSolved),
+      problemSolved: numOrNull(data.problemSolved),
+      score: numOrNull(data.score),
+      totalPoints: numOrNull(data.totalPoints),
+      rank: numOrNull(data.rank),
       joinYear: data.joinYear ?? "",
       isAccepted: Boolean(data.isAccepted),
     };

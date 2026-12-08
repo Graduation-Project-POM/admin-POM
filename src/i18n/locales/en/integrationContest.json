@@ -1,0 +1,77 @@
+{
+  "integrationContest": {
+    "notAvailable": "—",
+    "notRanked": "Not ranked",
+    "bankSolved": "Solved in the problem bank",
+    "contestSolved": "Solved in contests",
+    "solvedBreakdown": "Solved: {{total}} (bank {{bank}} · contests {{contest}})"
+  },
+  "contest": {
+    "status": {
+      "cancelled": "Cancelled"
+    },
+    "actions": {
+      "archive": "Archive contest",
+      "cancel": "Cancel contest"
+    },
+    "cancel": {
+      "title": "Cancel Contest",
+      "message": "Cancel \"{{title}}\"? This is permanent: the contest can never be reactivated and accepts no further submissions, changes or grading, and its results no longer count in any statistic. Submissions, grades and feedback already given are kept.",
+      "confirm": "Cancel contest",
+      "keep": "Keep contest",
+      "failed": "Failed to cancel the contest"
+    },
+    "cancelled": {
+      "gradingTitle": "Grading Not Available",
+      "gradingMessage": "This contest was cancelled. Its submissions can be reviewed but no longer graded.",
+      "studentNotice": "This contest was cancelled. Your submissions and any grades are kept for reference, but no more solutions can be submitted."
+    },
+    "edit": {
+      "runningNotice": "This contest is running: only the title and a later end time can be changed.",
+      "runningEndEarlier": "While the contest is running, the end time can only be moved later."
+    },
+    "problems": {
+      "addLocked": "Problems can't be added to a contest that is running or cancelled."
+    },
+    "leaderboard": {
+      "cancelledNotice": "This contest was cancelled. These results are kept for reference and count in no statistic."
+    }
+  },
+  "group": {
+    "archive": {
+      "action": "Archive group",
+      "badge": "Archived",
+      "showArchived": "Show archived",
+      "confirmTitle": "Archive Group",
+      "confirmMessage": "Archive this group? It becomes read-only: its members, trainer, contests and results are all kept, but nothing in it can be changed any more. A group with a running or upcoming contest cannot be archived.",
+      "failed": "Failed to archive the group",
+      "readOnlyNotice": "This group is archived and read-only."
+    },
+    "members": {
+      "removeConfirmTitle": "Remove Member",
+      "removeConfirmMessage": "Remove {{name}} from this group? Their participation in this group's contests ends now. Their earlier submissions, grades and feedback are kept."
+    }
+  },
+  "student": {
+    "dashboard": {
+      "stats": {
+        "totalPoints": "Points: {{points}}",
+        "rank": "Rank #{{rank}}",
+        "solvedBreakdown": "Bank {{bank}} ({{rate}}% of {{total}}) · Contests {{contest}}"
+      }
+    },
+    "contests": {
+      "title": "My Contests",
+      "subtitle": "Contests of all your groups",
+      "loadFailed": "Failed to load your contests",
+      "empty": "No contests yet",
+      "emptyHint": "Contests of your groups will appear here.",
+      "sections": {
+        "ongoing": "Running now",
+        "upcoming": "Upcoming",
+        "ended": "Ended",
+        "cancelled": "Cancelled"
+      }
+    }
+  }
+}

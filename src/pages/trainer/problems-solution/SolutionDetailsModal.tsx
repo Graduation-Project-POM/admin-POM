@@ -24,6 +24,9 @@ interface SolutionDetailModalProps {
   saving?: boolean;
   /** True while the contest is still running: the solution can be read but not graded yet. */
   gradingLocked?: boolean;
+  /** Replaces the default "not yet" notice, e.g. for a cancelled contest. */
+  gradingLockedTitle?: string;
+  gradingLockedMessage?: string;
 }
 
 export const SolutionDetailModal = ({
@@ -34,6 +37,8 @@ export const SolutionDetailModal = ({
   onSaveMark,
   saving = false,
   gradingLocked = false,
+  gradingLockedTitle,
+  gradingLockedMessage,
 }: SolutionDetailModalProps) => {
   const { t } = useTranslation();
   // Kept as text so "no score yet" ('') is distinct from a real score of 0.
@@ -127,13 +132,14 @@ export const SolutionDetailModal = ({
                 component="p"
                 sx={{ fontWeight: 700, fontSize: { xs: '14px', sm: '15px' }, color: statusTone.warning.fg, lineHeight: 1.4, mb: 0.5 }}
               >
-                {t('trainer.solutionDetail.gradingLockedTitle', 'Grading Not Available Yet')}
+                {gradingLockedTitle ?? t('trainer.solutionDetail.gradingLockedTitle', 'Grading Not Available Yet')}
               </Typography>
               <Typography sx={{ fontSize: { xs: '13px', sm: '14px' }, color: neutral[700], lineHeight: 1.6 }}>
-                {t(
-                  'trainer.solutionDetail.gradingLockedMessage',
-                  'You can review this submission now, but grading will be available once the contest ends.',
-                )}
+                {gradingLockedMessage ??
+                  t(
+                    'trainer.solutionDetail.gradingLockedMessage',
+                    'You can review this submission now, but grading will be available once the contest ends.',
+                  )}
               </Typography>
             </Box>
           </Box>

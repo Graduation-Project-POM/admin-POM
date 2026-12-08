@@ -80,13 +80,17 @@ const ViewContest = ({ open, onClose, contest }: ViewContestProps) => {
               size="small"
               sx={{
                 bgcolor:
-                  contest.status === "Ended"
+                  contest.status === "Cancelled"
+                    ? neutral[100]
+                    : contest.status === "Ended"
                     ? statusTone.danger.bg
                     : contest.status === "Ongoing"
                       ? statusTone.success.bg
                       : statusTone.warning.bg,
                 color:
-                  contest.status === "Ended"
+                  contest.status === "Cancelled"
+                    ? neutral[600]
+                    : contest.status === "Ended"
                     ? statusTone.danger.fg
                     : contest.status === "Ongoing"
                       ? statusTone.success.fg

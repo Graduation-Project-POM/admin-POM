@@ -29,7 +29,7 @@ import {
 import { PageHeader, SectionCard, StatCard } from "../../../components/common/shell";
 import { EmptyState, ErrorState, LoadingState } from "../../../components/common/states";
 import { dashboardService, type TrainerDashboardData } from "../../../services/dashboardService";
-import { getContestStatus } from "../../../utils/contestStatus";
+import { resolveContestStatus, contestStatusKey } from "../../../utils/contestStatus";
 import { getApiErrorMessage } from "../../../utils/apiError";
 import { neutral, statusTone } from '../../../theme';
 
@@ -162,12 +162,12 @@ const TrainerDashboard: React.FC = () => {
                     </TableHead>
                     <TableBody>
                       {data?.contests.slice(0, 8).map((contest) => {
-                        const status = getContestStatus(contest.startAt, contest.endAt);
+                        const status = resolveContestStatus(contest.status, contest.startAt, contest.endAt);
                         return (
                           <TableRow key={contest.id} hover>
                             <TableCell sx={tableBodyCell}>{contest.title}</TableCell>
                             <TableCell>
-                              <Chip label={status} size="small" sx={statusChipSx(status)} />
+                              <Chip label={t(contestStatusKey(status), status)} size="small" sx={statusChipSx(status)} />
                             </TableCell>
                           </TableRow>
                         );

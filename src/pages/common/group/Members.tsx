@@ -21,7 +21,8 @@ import { groupService } from '../../../services/groupService';
 import { studentService } from '../../../services/studentService';
 import type { StudentOption } from '../../../services/studentService';
 import type { GroupStudent } from '../../../types/group';
-import { getApiErrorMessage } from '../../../utils/apiError';
+import { getApiErrorMessage, toDisplayError } from '../../../utils/apiError';
+import { ConfirmationModal } from '../../../components/common/modal/ConfirmationModal';
 import { brand, neutral } from '../../../theme';
 
 interface MembersProps {
@@ -38,6 +39,8 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The member whose removal is waiting for confirmation.
+  const [removeTarget, setRemoveTarget] = useState<GroupStudent | null>(null);
 
   const loadData = useCallback(async () => {
     if (!group) return;
@@ -80,16 +83,17 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
     }
   };
 
+  // Runs from the confirmation dialog, which shows a failure inline.
   const handleRemove = async (studentId: number) => {
     if (!group) return;
     setError(null);
     try {
       await groupService.removeStudent(Number(group.id), studentId);
-      await loadData();
-      onMembersChanged?.();
     } catch (err) {
-      setError(getApiErrorMessage(err, t('group.members.removeFailed', 'Failed to remove member')));
+      throw toDisplayError(err, t('group.members.removeFailed', 'Failed to remove member'));
     }
+    await loadData();
+    onMembersChanged?.();
   };
 
   if (!group) return null;
@@ -126,7 +130,7 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
                     <Button
                       variantType="danger"
                       size="small"
-                      onClick={() => handleRemove(member.studentId)}
+                      onClick={() => setRemoveTarget(member)}
                       sx={{ fontSize: '11px', px: 1, py: 0.5, height: '28px' }}
                     >
                       {t('group.members.remove')}
@@ -183,6 +187,15 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
           </Button>
         </Box>
       </Box>
+
+      <ConfirmationModal
+        open={removeTarget != null}
+        onClose={() => setRemoveTarget(null)}
+        onConfirm={() => (removeTarget ? handleRemove(removeTarget.studentId) : undefined)}
+        title={t('group.members.removeConfirmTitle')}
+        message={t('group.members.removeConfirmMessage', { name: removeTarget?.fullName ?? '' })}
+        confirmLabel={t('group.members.remove')}
+      />
     </ModalWrapper>
   );
 };

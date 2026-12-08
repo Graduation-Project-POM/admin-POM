@@ -1,11 +1,12 @@
 import { api } from "./authService";
-import { studentService, type StudentOption } from "./studentService";
+import { studentService, getMyStudentProfile, type StudentOption } from "./studentService";
 import { trainerService } from "./trainerService";
 import { groupService } from "./groupService";
 import { contestService } from "./contestService";
 import { getProblems, getMySubmissions, type Submission } from "./problemService";
 import type { Group } from "./../types/group";
 import type { Contest } from "./../types/contest";
+import { resolveContestStatus } from "../utils/contestStatus";
 
 export interface AdminDashboardData {
   totalUsers: number;
@@ -25,10 +26,21 @@ export interface TrainerDashboardData {
   students: number; 
 }
 
+// The student's own statistics from GET /Student/me (null when unavailable;
+// rank null = not ranked).
+export interface StudentStats {
+  totalSolved: number | null;
+  bankSolved: number | null;
+  contestSolved: number | null;
+  totalPoints: number | null;
+  rank: number | null;
+}
+
 export interface StudentDashboardData {
   groups: Group[];
   totalProblems: number;
-  problemsSolved: number; 
+  // Null when the profile could not be loaded.
+  stats: StudentStats | null;
   gradedCount: number;
   averageGrade: number;
   submissions: Submission[];
@@ -79,10 +91,11 @@ export const dashboardService = {
   },
 
   getStudentData: async (): Promise<StudentDashboardData> => {
-    const [groups, problems, submissions] = await Promise.all([
+    const [groups, problems, submissions, me] = await Promise.all([
       groupService.getMyGroups().catch(() => []),
       getProblems().catch(() => []),
       getMySubmissions().catch(() => []),
+      getMyStudentProfile().catch(() => null),
     ]);
     const graded = submissions.filter((s) => s.grade != null);
     const averageGrade = graded.length
@@ -91,7 +104,17 @@ export const dashboardService = {
     return {
       groups,
       totalProblems: problems.length,
-      problemsSolved: submissions.length,
+      // Real counters from the backend (distinct problems; drafts, repeats and
+      // cancelled contests don't count), not the number of submission rows.
+      stats: me
+        ? {
+            totalSolved: me.totalSolved ?? me.problemSolved ?? null,
+            bankSolved: me.bankSolved ?? null,
+            contestSolved: me.contestSolved ?? null,
+            totalPoints: me.totalPoints ?? null,
+            rank: me.rank ?? null,
+          }
+        : null,
       gradedCount: graded.length,
       averageGrade,
       submissions,
@@ -106,21 +129,14 @@ export const dashboardService = {
 
     const byId = new Map<
       number,
-      { contestId: number; title: string; startAt: string; endAt: string }
+      { contestId: number; title: string; startAt: string; endAt: string; status?: number }
     >();
     for (const c of contestLists.flat()) byId.set(c.contestId, c);
 
-    const now = Date.now();
-    const running = [...byId.values()].filter((c) => {
-      const start = new Date(c.startAt).getTime();
-      const end = new Date(c.endAt).getTime();
-      return (
-        !Number.isNaN(start) &&
-        !Number.isNaN(end) &&
-        now >= start &&
-        now < end
-      );
-    });
+    // The backend's status: a cancelled contest is never "running", whatever its dates.
+    const running = [...byId.values()].filter(
+      (c) => resolveContestStatus(c.status, c.startAt, c.endAt) === "Ongoing",
+    );
 
     const alerts = await Promise.all(
       running.map(async (c) => {

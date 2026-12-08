@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Alert,
   Box,
   Stack,
   Table,
@@ -91,6 +92,12 @@ const Leaderboard = ({
               {contestTitle}
             </Typography>
           </Box>
+        )}
+
+        {/* Rows of a cancelled contest are a read-only historical result that
+            counts in no statistic. */}
+        {!loading && !error && rows.some((r) => r.contestCancelled) && (
+          <Alert severity="info">{t("contest.leaderboard.cancelledNotice")}</Alert>
         )}
 
         {loading && (

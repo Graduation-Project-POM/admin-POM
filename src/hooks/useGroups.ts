@@ -3,7 +3,8 @@ import { groupService } from "../services/groupService";
 import { getApiErrorMessage } from "../utils/apiError";
 import type { Group, CreateGroupInput, UpdateGroupInput } from "../types/group";
 
-export function useGroups() {
+// includeArchived: also list archived groups (GET /Group?includeArchived=true).
+export function useGroups(includeArchived = false) {
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -12,13 +13,13 @@ export function useGroups() {
     setLoading(true);
     setError(null);
     try {
-      setGroups(await groupService.getAll());
+      setGroups(await groupService.getAll(includeArchived));
     } catch (err) {
       setError(getApiErrorMessage(err, "Failed to load groups"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [includeArchived]);
 
   useEffect(() => {
     void reload();

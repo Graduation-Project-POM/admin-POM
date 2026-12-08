@@ -1,103 +1,204 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Box, Button, Typography } from '@mui/material';
-import { Link } from 'react-router-dom';
-import { SharedTable } from '../../../components/ui/table/tables';
-import { PageContainer } from './contestStyle';
-import type { SContestProblem } from '../../../types/index';
-import { brand, neutral, statusTone } from '../../../theme';
+import { useSearchParams } from 'react-router-dom';
+import { Alert, Box, Typography } from '@mui/material';
+import { Trophy } from 'lucide-react';
+import { ContestCard } from '../../../components/ui/card/studentConstentCard';
+import { GroupDetailsPage } from '../group/GroupDetailsPage';
+import { StyledContainer } from '../group/groupStyle';
+import { PageHeader } from '../../../components/common/shell';
+import { EmptyState, LoadingState } from '../../../components/common/states';
+import { groupService } from '../../../services/groupService';
+import { contestService } from '../../../services/contestService';
+import { getMyStudentProfile } from '../../../services/studentService';
+import { getApiErrorMessage } from '../../../utils/apiError';
+import { resolveContestStatus, type ContestStatusLabel } from '../../../utils/contestStatus';
+import { DIFFICULTY_LABEL } from '../../../types/problem';
+import type { ContestData, GroupData } from '../../../types';
+import type { Group } from '../../../types/group';
+import { brand, neutral } from '../../../theme';
 
-const contestProblems: SContestProblem[] = [
-  { id: 'A', title: 'Divisibility Chain', type: 'NT', difficulty: 'Easy', submissions: 31, solvedByUser: true, userSolutionId: 'sol1' },
-  { id: 'B', title: 'Quadratic Residues', type: 'Alg', difficulty: 'Medium', submissions: 24, solvedByUser: false },
-  { id: 'C', title: 'Sequence Convergence', type: 'Alg', difficulty: 'Medium', submissions: 10, solvedByUser: false },
-  { id: 'D', title: 'Prime Factorization Trick', type: 'NT', difficulty: 'Hard', submissions: 9, solvedByUser: false },
-  { id: 'E', title: 'The Infinite Product', type: 'Alg', difficulty: 'V.Hard', submissions: 2, solvedByUser: false },
+const toGroupData = (g: Group): GroupData => ({
+  id: String(g.id),
+  title: g.name,
+  description: g.description ?? '',
+  studentsCount: g.studentCount,
+  trainerCount: g.trainerName ? 1 : 0,
+  trainerName: g.trainerName ?? '',
+  trainerEmail: g.trainerEmail ?? '',
+  trainerSpecialization: g.trainerSpecialization ?? '',
+  trainerId: g.trainerId,
+  createdDate: g.startDate,
+  status: 'active',
+  progress: 0,
+});
+
+// Sections in the order a student needs them.
+const SECTIONS: { status: ContestStatusLabel; key: string }[] = [
+  { status: 'Ongoing', key: 'student.contests.sections.ongoing' },
+  { status: 'Upcoming', key: 'student.contests.sections.upcoming' },
+  { status: 'Ended', key: 'student.contests.sections.ended' },
+  { status: 'Cancelled', key: 'student.contests.sections.cancelled' },
 ];
 
-const getDifficultyColor = (difficulty: string) => {
-  switch (difficulty) {
-    case 'Easy': return { bg: statusTone.success.bg, text: statusTone.success.fg };
-    case 'Medium': return { bg: statusTone.warning.bg, text: statusTone.warning.fg };
-    case 'Hard': return { bg: statusTone.danger.bg, text: statusTone.danger.fg };
-    case 'V.Hard': return { bg: '#f3e8ff', text: '#6b21a5' };
-    default: return { bg: neutral[100], text: neutral[600] };
-  }
-};
-
+/**
+ * The student's contests, from every group they belong to
+ * (GET /Group/student/{studentId}/contests), grouped by status.
+ * `?contestId=` opens that contest (or highlights it when it can't be opened).
+ */
 export const StudentContestsPage: React.FC = () => {
   const { t } = useTranslation();
+  const [searchParams] = useSearchParams();
+  const targetId = searchParams.get('contestId');
 
-  const columns = [
-  { id: 'id', label: t('student.contests.columns.number') },
-  { id: 'title', label: t('student.contests.columns.problem') },
-  { id: 'type', label: t('student.contests.columns.type') },
-  {
-    id: 'difficulty',
-    label: t('student.contests.columns.difficulty'),
-    render: (row: SContestProblem) => {
-      const diffColor = getDifficultyColor(row.difficulty);
-      return (
-        <Box
-          sx={{
-            display: 'inline-block',
-            padding: '4px 10px',
-            borderRadius: '6px',
-            backgroundColor: diffColor.bg,
-            color: diffColor.text,
-            fontSize: '12px',
-            fontWeight: 600,
-          }}
-        >
-          {row.difficulty}
-        </Box>
-      );
-    },
-  },
-  {
-    id: 'submissions',
-    label: t('student.contests.columns.submissions'),
-    render: (row: SContestProblem) => (
-      <Typography sx={{ fontWeight: 600, color: neutral[600] }}>{row.submissions}x</Typography>
-    ),
-  },
-  {
-    id: 'mySolution',
-    label: t('student.contests.columns.mySolution'),
-    render: (row: SContestProblem) => (
-      <Button
-        component={Link}
-        to={row.solvedByUser ? `/student/solution/${row.userSolutionId}` : '#'}
-        variant="text"
-        size="small"
-        sx={{
-          color: row.solvedByUser ? brand[500] : neutral[400],
-          textTransform: 'none',
-          fontWeight: 600,
-          '&:hover': { textDecoration: 'underline', backgroundColor: 'transparent' },
-        }}
-        disabled={!row.solvedByUser}
-      >
-        {t('student.contests.viewMySolution')}
-      </Button>
-    ),
-  },
-];
+  const [contests, setContests] = useState<ContestData[]>([]);
+  // Contest id → its group, for the groups the student can open (active ones).
+  const [groupOf, setGroupOf] = useState<Record<string, GroupData>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [opened, setOpened] = useState<{ group: GroupData; contest: ContestData } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const me = await getMyStudentProfile();
+        const [rows, groups] = await Promise.all([
+          groupService.getContestsForStudent(me.id),
+          groupService.getMyGroups().catch(() => [] as Group[]),
+        ]);
+        const lists = await Promise.all(
+          groups.map((g) => groupService.getContests(g.id).catch(() => [])),
+        );
+        if (cancelled) return;
+
+        const map: Record<string, GroupData> = {};
+        groups.forEach((g, i) => {
+          const data = toGroupData(g);
+          for (const c of lists[i]) map[String(c.contestId)] = data;
+        });
+
+        const list = rows.map<ContestData>((x) => ({
+          id: String(x.contestId),
+          title: x.title,
+          status: resolveContestStatus(x.status, x.startAt, x.endAt),
+          difficulty: 'Medium',
+          participants: x.participantCount ?? 0,
+          problemsCount: 0,
+          startDate: x.startAt,
+          endDate: x.endAt,
+        }));
+        setGroupOf(map);
+        setContests(list);
+
+        // Open the requested contest straight away when it can be opened.
+        const target = targetId ? list.find((c) => c.id === targetId) : undefined;
+        if (target && target.status !== 'Upcoming' && map[target.id]) {
+          setOpened({ group: map[target.id], contest: target });
+        }
+
+        // Problem count and difficulty, as on the group page (GET /Contest/{id}
+        // is staff-only).
+        list.forEach((c) => {
+          contestService
+            .getMyProblems(Number(c.id))
+            .then((problems) => {
+              if (cancelled || problems.length === 0) return;
+              const avg = Math.round(
+                problems.reduce<number>((sum, p) => sum + (Number(p.difficulty) || 2), 0) / problems.length,
+              );
+              setContests((prev) =>
+                prev.map((p) =>
+                  p.id === c.id
+                    ? { ...p, problemsCount: problems.length, difficulty: DIFFICULTY_LABEL[avg] ?? 'Medium' }
+                    : p,
+                ),
+              );
+            })
+            .catch(() => {});
+        });
+      } catch (err) {
+        if (!cancelled)
+          setError(getApiErrorMessage(err, t('student.contests.loadFailed')));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [t, targetId]);
+
+  // Bring the requested contest into view when it is shown in the list.
+  useEffect(() => {
+    if (loading || opened || !targetId) return;
+    document.getElementById(`student-contest-${targetId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [loading, opened, targetId]);
+
+  if (opened) {
+    return (
+      <GroupDetailsPage
+        group={opened.group}
+        initialContest={opened.contest}
+        onBack={() => setOpened(null)}
+      />
+    );
+  }
 
   return (
-    <PageContainer>
-      <SharedTable
-        title={t('student.contests.tableTitle')}
-        data={contestProblems}
-        columns={columns}
-        onRowSelect={(selectedIds) => console.log('Selected:', selectedIds)}
-      />
-      <Box sx={{ mt: 2, textAlign: 'center' }}>
-        <Typography variant="caption" color="text.secondary">
-          {t('student.contests.hint')}
-        </Typography>
-      </Box>
-    </PageContainer>
+    <StyledContainer>
+      <PageHeader title={t('student.contests.title')} subtitle={t('student.contests.subtitle')} />
+
+      {loading ? (
+        <LoadingState />
+      ) : error ? (
+        <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>
+      ) : contests.length === 0 ? (
+        <EmptyState
+          icon={<Trophy size={24} />}
+          title={t('student.contests.empty')}
+          description={t('student.contests.emptyHint')}
+        />
+      ) : (
+        SECTIONS.map(({ status, key }) => {
+          const items = contests.filter((c) => c.status === status);
+          if (items.length === 0) return null;
+          return (
+            <Box key={status} component="section" sx={{ mb: 4 }}>
+              <Typography variant="h6" component="h2" sx={{ fontWeight: 800, color: neutral[800], mb: 2 }}>
+                {t(key)}{' '}
+                <Box component="span" dir="ltr" sx={{ color: neutral[400], fontWeight: 600, unicodeBidi: 'isolate' }}>
+                  ({items.length})
+                </Box>
+              </Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 3 }}>
+                {items.map((c) => {
+                  const group = groupOf[c.id];
+                  const highlighted = c.id === targetId;
+                  return (
+                    <Box
+                      key={c.id}
+                      id={`student-contest-${c.id}`}
+                      sx={highlighted ? { outline: `2px solid ${brand[500]}`, outlineOffset: 2, borderRadius: '16px' } : undefined}
+                    >
+                      <ContestCard
+                        contest={c}
+                        // Contests of a group the student can no longer open
+                        // (an archived group) are listed without an action.
+                        onViewProblems={group ? () => setOpened({ group, contest: c }) : undefined}
+                      />
+                    </Box>
+                  );
+                })}
+              </Box>
+            </Box>
+          );
+        })
+      )}
+    </StyledContainer>
   );
 };
 

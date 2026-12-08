@@ -7,7 +7,7 @@
       "createGroup": "Create Group",
       "emptyState": "No groups found matching your search.",
       "deleteTitle": "Delete Group",
-      "deleteMessage": "Are you sure you want to delete this group? This will also unassign all members and permanently delete all contests assigned to this group."
+      "deleteMessage": "Are you sure you want to delete this group? Its members will be unassigned and its contests archived (their submissions and grades are kept). A group whose contests have results cannot be deleted; archive it instead."
     },
     "details": {
       "backToGroup": "Back to Group Details",
@@ -23,8 +23,8 @@
       "removeProblemMessage": "Are you sure you want to remove this problem from the contest?",
       "removeProblemsTitle": "Remove Problems",
       "removeProblemsMessage": "Are you sure you want to remove {{count}} selected problems?",
-      "deleteContestTitle": "Delete Contest",
-      "deleteContestMessage": "Are you sure you want to delete this contest from this group?",
+      "deleteContestTitle": "Archive Contest",
+      "deleteContestMessage": "Archive this contest? It will be removed from this group's list, but its problems, submissions, grades and results are kept. A running contest cannot be archived; cancel it instead.",
       "studentsCount": "{{count}} Students",
       "created": "Created {{date}}",
       "tabContests": "Contests",

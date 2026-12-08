@@ -8,6 +8,9 @@ export interface Group {
   trainerName: string | null;
   trainerEmail: string | null;
   trainerSpecialization: string | null;
+  // Archived groups are closed and read-only; everything in them is kept.
+  isArchived?: boolean;
+  archivedAt?: string | null;
 }
 
 export interface CreateGroupInput {
@@ -38,4 +41,9 @@ export interface GroupContest {
   endAt: string;
   // Distinct students who submitted to the contest (from any of its groups).
   participantCount?: number;
+  // 1 Upcoming, 2 Running, 3 Ended, 4 Cancelled — derived by the backend
+  // (Cancelled overrides the dates).
+  status?: number;
+  // When the contest was cancelled (UTC ISO), or null.
+  cancelledAt?: string | null;
 }

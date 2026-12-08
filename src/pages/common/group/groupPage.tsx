@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Typography, InputAdornment, Stack, Alert } from '@mui/material';
+import { Typography, InputAdornment, Stack, Alert, FormControlLabel, Switch } from '@mui/material';
 import { Plus, Search } from 'lucide-react';
 import { GroupCard } from '../../../components/ui/card/GroupCard';
 import type { GroupData } from '../../../types/index';
@@ -38,12 +38,15 @@ const toGroupData = (g: Group): GroupData => ({
   trainerName: g.trainerName ?? '',
   trainerId: g.trainerId || undefined,
   createdDate: g.startDate,
+  isArchived: Boolean(g.isArchived),
 });
 
 export const GroupsPage: React.FC = () => {
   const { t } = useTranslation();
   const { role, trainerId } = useAuth();
-  const { groups: apiGroups, loading, error, remove, reload } = useGroups();
+  // Archived groups are hidden unless asked for.
+  const [showArchived, setShowArchived] = useState(false);
+  const { groups: apiGroups, loading, error, remove, reload } = useGroups(showArchived);
   const [actionError, setActionError] = useState<string | null>(null);
   // A trainer only ever sees the groups they own (backend already enforces this;
   // this client-side filter mirrors it as defense-in-depth). Admins see all.
@@ -127,6 +130,19 @@ export const GroupsPage: React.FC = () => {
     }
   };
 
+  const [archiveId, setArchiveId] = useState<string | null>(null);
+
+  // Archiving keeps the group and everything in it; it becomes read-only.
+  const handleConfirmArchive = async () => {
+    if (archiveId == null) return;
+    try {
+      await groupService.archive(Number(archiveId));
+    } catch (err) {
+      throw toDisplayError(err, t('group.archive.failed'));
+    }
+    await reload();
+  };
+
   const handleViewGroupDetails = (id: string) => {
     const group = groups.find(g => g.id === id);
     if (group) {
@@ -180,7 +196,17 @@ export const GroupsPage: React.FC = () => {
           }}
         />
 
-        <Stack direction="row" spacing={2}>
+        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={showArchived}
+                onChange={(e) => setShowArchived(e.target.checked)}
+                size="small"
+              />
+            }
+            label={t('group.archive.showArchived')}
+          />
           <Button 
             variantType="default" 
             onClick={() => setIsCreateOpen(true)}
@@ -223,6 +249,7 @@ export const GroupsPage: React.FC = () => {
                 setIsMembersOpen(true);
               }}
               onDelete={handleDeleteClick}
+              onArchive={(id) => setArchiveId(id)}
             />
           ))}
         </GroupsGrid>
@@ -269,6 +296,15 @@ export const GroupsPage: React.FC = () => {
         onConfirm={handleConfirmDelete}
         title={t('group.list.deleteTitle')}
         message={t('group.list.deleteMessage')}
+      />
+
+      <ConfirmationModal
+        open={archiveId != null}
+        onClose={() => setArchiveId(null)}
+        onConfirm={handleConfirmArchive}
+        title={t('group.archive.confirmTitle')}
+        message={t('group.archive.confirmMessage')}
+        confirmLabel={t('group.archive.action')}
       />
     </StyledContainer>
   );
