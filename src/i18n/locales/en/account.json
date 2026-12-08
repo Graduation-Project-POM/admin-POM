@@ -1,0 +1,67 @@
+{
+  "login": {
+    "resendConfirmationLink": "Didn't get the confirmation e-mail?"
+  },
+  "resendVerification": {
+    "title": "Confirm your e-mail address",
+    "subtitle": "Enter the e-mail address you registered with and we'll send you a new confirmation link",
+    "sendLinkButton": "Send the link again",
+    "requestFailed": "Could not send the link. Please try again.",
+    "sentMessage": "If {{email}} belongs to an account that still needs confirmation, a new link has been sent. Check your inbox and spam folder."
+  },
+  "verifyEmail": {
+    "title": "Confirm e-mail address",
+    "working": "Confirming your address…",
+    "successMessage": "Your e-mail address is confirmed. An administrator will review your registration; you can sign in once it is approved.",
+    "failed": "This link is no longer valid. Please request a new one."
+  },
+  "confirmEmailChange": {
+    "title": "Confirm new e-mail address",
+    "working": "Confirming your new address…",
+    "successMessage": "Your e-mail address has been changed. Please sign in again.",
+    "failed": "This link is no longer valid. Please request the change again.",
+    "back": "Back"
+  },
+  "activateAccount": {
+    "title": "Activate your account",
+    "subtitle": "Choose a password for your account",
+    "invalidLinkMessage": "The activation link is missing or incomplete. Ask an administrator to send a new one.",
+    "requestNewLinkButton": "Back to Sign In",
+    "resetButton": "Activate account",
+    "resetFailed": "Could not activate your account. The link may have expired.",
+    "successMessage": "Your account is activated. Redirecting you to sign in..."
+  },
+  "changePassword": {
+    "title": "Change password",
+    "currentLabel": "Current password",
+    "submit": "Change password",
+    "allFieldsRequired": "All password fields are required",
+    "failed": "Could not change the password. Please try again.",
+    "successMessage": "Password changed. Your other devices were signed out.",
+    "signOut": "Sign out"
+  },
+  "settings": {
+    "title": "Account Settings",
+    "password": {
+      "hint": "After the change, your other devices are signed out; this one stays signed in."
+    },
+    "email": {
+      "title": "Change e-mail address",
+      "hint": "We send a confirmation link to the new address. Your current address stays active until you confirm; after confirming you must sign in again.",
+      "newLabel": "New e-mail address",
+      "submit": "Send confirmation link",
+      "pending": "If the new address can be used, we sent a confirmation link to it. Your current address stays active until you confirm.",
+      "failed": "Could not request the change. Please try again."
+    },
+    "sessions": {
+      "title": "Signed-in devices",
+      "current": "This device",
+      "unknownDevice": "Unknown device",
+      "lastUsed": "Last used: {{date}}",
+      "end": "Sign out",
+      "signOutAll": "Sign out on all devices",
+      "loadFailed": "Could not load your devices.",
+      "endFailed": "Could not sign out that device."
+    }
+  }
+}

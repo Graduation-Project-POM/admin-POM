@@ -10,46 +10,23 @@ import {
   containerStyles, paperStyles, titleStyles, subtitleStyles,
   formStyles, textFieldStyles, buttonStyles, linkStyles,
 } from "../authStyle";
-import { isAxiosError } from "axios";
-import type { TFunction } from "i18next";
-import { resetPassword } from "../../../services/authService";
+import { activateAccount, resetPassword } from "../../../services/authService";
+import { getApiErrorMessage } from "../../../utils/apiError";
 import { LanguageToggle } from "../../common/LanguageToggle";
 
-interface ApiErrorBody {
-  code?: string;
-  message?: string;
-  errors?: Record<string, string[]>;
-}
-
-function getApiErrorMessage(err: unknown, t: TFunction, fallback: string): string {
-  const data = (isAxiosError(err) ? err.response?.data : undefined) as
-    | ApiErrorBody
-    | undefined;
-  if (!data) return fallback;
-
-  if (data.code && data.code !== "ERROR" && data.code !== "SERVER_ERROR") {
-    return t(`errors.${data.code}`, { defaultValue: data.message || fallback });
-  }
-
-  if (data.errors) {
-    const first = Object.values(data.errors)[0];
-    if (Array.isArray(first) && first.length) return first[0] as string;
-  }
-  if (typeof data.message === "string") return data.message;
-  return fallback;
-}
-
 /**
- * Opened from the emailed link: /credentials/reset-password?email=...&token=...
+ * Opened from an e-mailed link: /reset-password?token=... (mode "reset") or
+ * /activate-account?token=... (mode "activate", an account created by an
+ * administrator). Both choose a password, then go to sign-in.
  */
-export default function ResetPassword() {
+export default function ResetPassword({ mode = "reset" }: { mode?: "reset" | "activate" }) {
+  const k = mode === "activate" ? "activateAccount" : "resetPassword";
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  const email = searchParams.get("email") ?? "";
   const token = searchParams.get("token") ?? "";
-  const linkIsValid = Boolean(email && token);
+  const linkIsValid = Boolean(token);
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -79,11 +56,12 @@ export default function ResetPassword() {
 
     setLoading(true);
     try {
-      await resetPassword({ email, token, newPassword: password });
-      setSuccess(t("resetPassword.successMessage"));
+      if (mode === "activate") await activateAccount(token, password);
+      else await resetPassword({ token, newPassword: password });
+      setSuccess(t(`${k}.successMessage`));
       setTimeout(() => navigate("/credentials/login"), 3000);
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t, t("resetPassword.resetFailed")));
+      setError(getApiErrorMessage(err, t(`${k}.resetFailed`)));
     } finally {
       setLoading(false);
     }
@@ -111,25 +89,25 @@ export default function ResetPassword() {
       <Box sx={containerStyles}>
         <Paper elevation={3} sx={paperStyles}>
           <Typography component="h1" variant="h4" sx={titleStyles}>
-            {t("resetPassword.title")}
+            {t(`${k}.title`)}
           </Typography>
 
           <Typography variant="body2" color="text.secondary" sx={subtitleStyles}>
             {linkIsValid
-              ? t("resetPassword.subtitle", { email })
+              ? t(`${k}.subtitle`)
               : t("resetPassword.invalidLinkSubtitle")}
           </Typography>
 
           {!linkIsValid ? (
             <Box sx={formStyles}>
               <Alert severity="error" sx={{ width: "100%", mb: 2 }}>
-                {t("resetPassword.invalidLinkMessage")}
+                {t(`${k}.invalidLinkMessage`)}
               </Alert>
               <Button
                 fullWidth variant="contained" sx={buttonStyles}
-                onClick={() => navigate("/credentials/forgot-password")}
+                onClick={() => navigate(mode === "activate" ? "/credentials/login" : "/credentials/forgot-password")}
               >
-                {t("resetPassword.requestNewLinkButton")}
+                {t(`${k}.requestNewLinkButton`)}
               </Button>
             </Box>
           ) : (
@@ -179,7 +157,7 @@ export default function ResetPassword() {
                   {loading ? (
                     <CircularProgress size={24} color="inherit" />
                   ) : (
-                    t("resetPassword.resetButton")
+                    t(`${k}.resetButton`)
                   )}
                 </Button>
               </Box>

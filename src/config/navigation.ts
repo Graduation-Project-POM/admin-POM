@@ -165,6 +165,13 @@ export const navigationConfig: NavSection[] = [
         roles: ["Student"],
       },
       {
+        title: "Account Settings",
+        titleKey: "navbar.settings",
+        path: "/settings",
+        icon: "Settings",
+        roles: ["Admin", "Trainer", "Student"],
+      },
+      {
         title: "Logout",
         titleKey: "navbar.logout",
         path: "/logout",

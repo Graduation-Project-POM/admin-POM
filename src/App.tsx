@@ -31,11 +31,15 @@ import Signup from "./components/Credentials/signup/signup";
 import Login from "./components/Credentials/Login/login";
 import ForgotPassword from "./components/Credentials/ForgotPassword/forgotPassword";
 import ResetPassword from "./components/Credentials/ResetPassword/resetPassword";
+import LinkConfirm from "./components/Credentials/LinkConfirm/linkConfirm";
+import ChangePasswordPage from "./components/Credentials/ChangePassword/changePassword";
+import AccountSettingsPage from "./pages/common/settings/AccountSettingsPage";
+import { CHANGE_PASSWORD_PATH } from "./services/authService";
 import { AuthProvider, useAuth } from "./services/AuthContext";
 import { DirectionProvider } from "./providers/DirectionProvider";
 
 function AppRoutes() {
-  const { role, userName, token } = useAuth();
+  const { role, userName, token, mustChangePassword } = useAuth();
 
   function RequireRole({ allow }: { allow: UserRole[] }) {
     const { role } = useAuth();
@@ -50,12 +54,22 @@ function AppRoutes() {
       <Route path="/credentials/signup" element={<Signup />} />
       <Route path="/credentials/forgot-password" element={<ForgotPassword />} />
       <Route path="/credentials/reset-password" element={<ResetPassword />} />
+      <Route path="/credentials/resend-verification" element={<ForgotPassword mode="verification" />} />
+      <Route path={CHANGE_PASSWORD_PATH} element={<ChangePasswordPage />} />
+
+      {/* Links sent by e-mail (paths fixed by the backend's AccountLinks). */}
+      <Route path="/verify-email" element={<LinkConfirm mode="verify" />} />
+      <Route path="/confirm-email-change" element={<LinkConfirm mode="emailChange" />} />
+      <Route path="/activate-account" element={<ResetPassword mode="activate" />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
 
       <Route
         path="/*"
         element={
           !token || !role ? (
             <Navigate to="/credentials/login" replace />
+          ) : mustChangePassword ? (
+            <Navigate to={CHANGE_PASSWORD_PATH} replace />
           ) : (
             <DashboardLayout role={role} userName={userName ?? ""}>
               <Routes>
@@ -136,7 +150,7 @@ function AppRoutes() {
 
                 <Route
                   path="/settings"
-                  element={<Page title="Account Settings" />}
+                  element={<AccountSettingsPage />}
                 />
                 <Route path="/profile/:type/:id" element={<UserProfilePage />} />
 

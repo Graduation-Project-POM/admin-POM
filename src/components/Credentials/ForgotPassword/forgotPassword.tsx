@@ -9,36 +9,16 @@ import {
   containerStyles, paperStyles, titleStyles, subtitleStyles,
   formStyles, textFieldStyles, buttonStyles, linkStyles,
 } from "../authStyle";
-import { isAxiosError } from "axios";
-import type { TFunction } from "i18next";
-import { requestPasswordReset } from "../../../services/authService";
+import { requestPasswordReset, resendVerification } from "../../../services/authService";
+import { getApiErrorMessage } from "../../../utils/apiError";
 import { LanguageToggle } from "../../common/LanguageToggle";
 
-interface ApiErrorBody {
-  code?: string;
-  message?: string;
-  errors?: Record<string, string[]>;
-}
-
-function getApiErrorMessage(err: unknown, t: TFunction, fallback: string): string {
-  const data = (isAxiosError(err) ? err.response?.data : undefined) as
-    | ApiErrorBody
-    | undefined;
-  if (!data) return fallback;
-
-  if (data.code && data.code !== "ERROR" && data.code !== "SERVER_ERROR") {
-    return t(`errors.${data.code}`, { defaultValue: data.message || fallback });
-  }
-
-  if (data.errors) {
-    const first = Object.values(data.errors)[0];
-    if (Array.isArray(first) && first.length) return first[0] as string;
-  }
-  if (typeof data.message === "string") return data.message;
-  return fallback;
-}
-
-export default function ForgotPassword() {
+/**
+ * E-mail form for a link: a password reset (default) or a new confirmation link
+ * (mode="verification"). The answer is the same whether or not the address exists.
+ */
+export default function ForgotPassword({ mode = "reset" }: { mode?: "reset" | "verification" }) {
+  const k = mode === "verification" ? "resendVerification" : "forgotPassword";
   const { t } = useTranslation();
   const navigate = useNavigate();
 
@@ -62,10 +42,10 @@ export default function ForgotPassword() {
 
     setLoading(true);
     try {
-      await requestPasswordReset(email.trim());
+      await (mode === "verification" ? resendVerification : requestPasswordReset)(email.trim());
       setSent(true);
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t, t("forgotPassword.requestFailed")));
+      setError(getApiErrorMessage(err, t(`${k}.requestFailed`)));
     } finally {
       setLoading(false);
     }
@@ -77,11 +57,11 @@ export default function ForgotPassword() {
       <Box sx={containerStyles}>
         <Paper elevation={3} sx={paperStyles}>
           <Typography component="h1" variant="h4" sx={titleStyles}>
-            {t("forgotPassword.title")}
+            {t(`${k}.title`)}
           </Typography>
 
           <Typography variant="body2" color="text.secondary" sx={subtitleStyles}>
-            {t("forgotPassword.subtitle")}
+            {t(`${k}.subtitle`)}
           </Typography>
 
           {error && (
@@ -94,7 +74,7 @@ export default function ForgotPassword() {
             <Box sx={formStyles}>
               {/* Same message whether or not the email is registered. */}
               <Alert severity="success" sx={{ width: "100%", mb: 2 }}>
-                {t("forgotPassword.sentMessage", { email: email.trim() })}
+                {t(`${k}.sentMessage`, { email: email.trim() })}
               </Alert>
 
               <Button
@@ -137,7 +117,7 @@ export default function ForgotPassword() {
                 {loading ? (
                   <CircularProgress size={24} color="inherit" />
                 ) : (
-                  t("forgotPassword.sendLinkButton")
+                  t(`${k}.sendLinkButton`)
                 )}
               </Button>
 

@@ -24,36 +24,10 @@ import {
   buttonStyles,
   linkStyles,
 } from "../authStyle";
-import { isAxiosError } from "axios";
-import type { TFunction } from "i18next";
-import { loginUser } from "../../../services/authService";
+import { AUTH_NOTICE_KEY, CHANGE_PASSWORD_PATH, loginUser } from "../../../services/authService";
 import { useAuth } from "../../../services/AuthContext";
+import { getApiErrorMessage } from "../../../utils/apiError";
 import { LanguageToggle } from "../../common/LanguageToggle";
-
-interface ApiErrorBody {
-  code?: string;
-  message?: string;
-  errors?: Record<string, string[]>;
-}
-
-function getApiErrorMessage(err: unknown, t: TFunction, fallback: string): string {
-  const data = (isAxiosError(err) ? err.response?.data : undefined) as
-    | ApiErrorBody
-    | undefined;
-
-  if (!data) return fallback;
-
-  if (data.code && data.code !== "ERROR" && data.code !== "SERVER_ERROR") {
-    return t(`errors.${data.code}`, { defaultValue: data.message || fallback });
-  }
-
-  if (data.errors) {
-    const first = Object.values(data.errors)[0];
-    if (Array.isArray(first) && first.length) return first[0] as string;
-  }
-  if (typeof data.message === "string") return data.message;
-  return fallback;
-}
 
 export default function Login() {
   const { t } = useTranslation();
@@ -64,6 +38,12 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  // Why the previous session ended (set when the app sent the user here). Shown once.
+  const [notice] = useState(() => {
+    const code = sessionStorage.getItem(AUTH_NOTICE_KEY);
+    sessionStorage.removeItem(AUTH_NOTICE_KEY);
+    return code ? t(`errors.${code}`, { defaultValue: t("errors.SESSION_ENDED") }) : "";
+  });
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,13 +67,15 @@ export default function Login() {
         role: response.role,
         userName: response.userName,
         trainerId: response.trainerId ?? null,
+        mustChangePassword: Boolean(response.mustChangePassword),
       });
 
-      if (response.role === "Admin") navigate("/admin/dashboard");
+      if (response.mustChangePassword) navigate(CHANGE_PASSWORD_PATH);
+      else if (response.role === "Admin") navigate("/admin/dashboard");
       else if (response.role === "Trainer") navigate("/trainer/dashboard");
       else navigate("/student/dashboard");
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t, t("login.loginFailed")));
+      setError(getApiErrorMessage(err, t("login.loginFailed")));
     }
   };
 
@@ -113,6 +95,12 @@ export default function Login() {
           >
             {t("login.welcomeBackSubtitle")}
           </Typography>
+
+          {notice && !error && (
+            <Alert severity="info" sx={{ width: "100%", mb: 2 }}>
+              {notice}
+            </Alert>
+          )}
 
           {error && (
             <Alert severity="error" sx={{ width: "100%", mb: 2 }}>
@@ -172,6 +160,18 @@ export default function Login() {
                 sx={linkStyles}
               >
                 {t("login.forgotPasswordLink")}
+              </Link>
+            </Box>
+
+            <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 0.5 }}>
+              <Link
+                component="button"
+                type="button"
+                variant="body2"
+                onClick={() => navigate("/credentials/resend-verification")}
+                sx={linkStyles}
+              >
+                {t("login.resendConfirmationLink")}
               </Link>
             </Box>
 
