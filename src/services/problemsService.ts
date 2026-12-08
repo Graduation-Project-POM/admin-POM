@@ -1,4 +1,5 @@
 import { api } from "./authService";
+import { rememberUploadPreview } from "../utils/media";
 import type {
   CreateProblemInput,
   UpdateProblemInput,
@@ -46,14 +47,17 @@ export const problemsService = {
     };
   },
 
+  // Returns the storage key, which is what records must store (the API refuses
+  // the short-lived preview link). The link is kept for previews only.
   uploadImage: async (file: File): Promise<string> => {
     const form = new FormData();
     form.append("file", file);
-    const { data } = await api.post<{ url: string }>(
+    const { data } = await api.post<{ fileKey: string; url: string }>(
       `${BASE}/upload-image`,
       form,
     );
-    return data.url;
+    rememberUploadPreview(data.fileKey, data.url);
+    return data.fileKey;
   },
 
   // A problem can be reused in several contests: the submission is made in (and
