@@ -5,6 +5,7 @@
       "emailNotVerified": "E-mail not verified",
       "created": {
         "title": "The user was created.",
+        "userName": "They sign in with this user name, which the activation e-mail does not include, so share it with them:",
         "activationSent": "An activation link was sent to the user's e-mail address. The user opens it to confirm the address and choose a password.",
         "verificationSent": "A confirmation link was sent to the user's e-mail address.",
         "verificationSentWithPassword": "A confirmation link was sent to the user's e-mail address. The user must confirm the address first, then change the password you set at their first sign-in.",

@@ -26,6 +26,7 @@ import { ErrorState, LoadingState } from '../../../components/common/states';
 type User = {
   id: string;
   name: string;
+  userName: string;
   email: string;
   role: string;
   status: string;
@@ -86,6 +87,7 @@ const StatusChip = styled(Chip)<{ status: string }>(({ status }) => ({
 const toTableRow = (u: BackendUser): User => ({
   id: String(u.id),
   name: `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim(),
+  userName: u.userName,
   email: u.email,
   role: roleIdToLabel(roleIdOf(u)),
   status: u.isActive ? "active" : "inactive",
@@ -262,7 +264,17 @@ export const AdminUsersPage = () => {
           <Avatar sx={{ width: 34, height: 34, bgcolor: "#7A1E1E" }}>
             {row.name[0]}
           </Avatar>
-          <Typography sx={{ fontWeight: 600 }}>{row.name}</Typography>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontWeight: 600 }}>{row.name}</Typography>
+            {/* Sign-in needs the user name, which accounts created here get generated. */}
+            <Typography
+              variant="caption"
+              title={t("admin.users.columns.userName")}
+              sx={{ color: "text.secondary", display: "block" }}
+            >
+              <bdi dir="ltr">@{row.userName}</bdi>
+            </Typography>
+          </Box>
         </UserCell>
       ),
     },
