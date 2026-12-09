@@ -394,10 +394,12 @@ export const AdminUsersPage = () => {
         {deleteReport && (
           <Box>
             <Alert severity="warning" sx={{ mb: 2 }}>
-              {t("admin.users.deleteReport.summary", {
-                failed: deleteReport.failures.length,
-                total: deleteReport.total,
-              })}
+              {deleteReport.failures.length >= deleteReport.total
+                ? t("admin.users.deleteReport.noneDeleted", { count: deleteReport.total })
+                : t("admin.users.deleteReport.summary", {
+                    failed: deleteReport.failures.length,
+                    total: deleteReport.total,
+                  })}
             </Alert>
             <Stack spacing={1.5}>
               {deleteReport.failures.map((f) => (

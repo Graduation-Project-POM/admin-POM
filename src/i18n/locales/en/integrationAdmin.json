@@ -25,6 +25,8 @@
       "deleteReport": {
         "title": "Some users were not deleted",
         "summary": "{{failed}} of {{total}} selected user(s) could not be deleted. The others were deleted.",
+        "noneDeleted": "None of the {{count}} selected users could be deleted.",
+        "noneDeleted_one": "The selected user could not be deleted.",
         "close": "Close"
       },
       "form": {
