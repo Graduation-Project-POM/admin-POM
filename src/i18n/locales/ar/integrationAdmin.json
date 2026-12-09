@@ -1,6 +1,7 @@
 {
   "admin": {
     "users": {
+      "status": { "active": "نشط", "inactive": "غير نشط" },
       "emailNotVerified": "البريد غير مؤكَّد",
       "created": {
         "title": "تم إنشاء المستخدم.",

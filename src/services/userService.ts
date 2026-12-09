@@ -20,8 +20,15 @@ export interface BackendUser {
   mustChangePassword?: boolean;
   createdAt: string;
   lastUpdatedAt: string;
-  roleID: number;
+  // The user endpoints do not return a role id: the role shows as the nested
+  // trainer or student profile (neither for an administrator). Use roleIdOf().
+  basicTrainer?: unknown | null;
+  basicStudent?: unknown | null;
 }
+
+/** Role of a user as returned by /User: trainer or student profile present, otherwise administrator. */
+export const roleIdOf = (u: Pick<BackendUser, "basicTrainer" | "basicStudent">): number =>
+  u.basicTrainer ? RoleId.Trainer : u.basicStudent ? RoleId.Student : RoleId.Admin;
 
 /** True when the account has never proven its e-mail address (not verified, not exempt). */
 export const isEmailUnconfirmed = (u: Pick<BackendUser, "emailVerified" | "emailVerificationExempt">): boolean =>

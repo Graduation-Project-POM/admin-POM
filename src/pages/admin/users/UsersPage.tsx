@@ -16,6 +16,7 @@ import {
   sendActivationLink,
   isEmailUnconfirmed,
   roleIdToLabel,
+  roleIdOf,
   type BackendUser,
 } from "../../../services/userService";
 import { DisplayError, getApiErrorCode, getApiErrorMessage } from "../../../utils/apiError";
@@ -86,7 +87,7 @@ const toTableRow = (u: BackendUser): User => ({
   id: String(u.id),
   name: `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim(),
   email: u.email,
-  role: roleIdToLabel(u.roleID),
+  role: roleIdToLabel(roleIdOf(u)),
   status: u.isActive ? "active" : "inactive",
   group: "—",
   joinedDate: u.createdAt ? u.createdAt.split("T")[0] : "—",
@@ -244,7 +245,7 @@ export const AdminUsersPage = () => {
       email: raw.email,
       phone: raw.phoneNumber ?? "",
       gender: (raw.gender ?? "").toLowerCase(),
-      role: roleIdToLabel(raw.roleID).toUpperCase(),
+      role: roleIdToLabel(roleIdOf(raw)).toUpperCase(),
       profileImageUrl: raw.profileImageUrl ?? "",
       isActive: raw.isActive,
       emailUnconfirmed: isEmailUnconfirmed(raw),
@@ -289,12 +290,16 @@ export const AdminUsersPage = () => {
         </Box>
       ),
     },
-    { id: "role", label: t("admin.users.columns.role") },
+    {
+      id: "role",
+      label: t("admin.users.columns.role"),
+      render: (row: User) => t(`admin.users.form.roles.${row.role === "admin" ? "administrator" : row.role}`),
+    },
     {
       id: "status",
       label: t("admin.users.columns.status"),
       render: (row: User) => (
-        <StatusChip label={row.status} status={row.status} />
+        <StatusChip label={t(`admin.users.status.${row.status}`)} status={row.status} />
       ),
     },
     { id: "group", label: t("admin.users.columns.group") },
