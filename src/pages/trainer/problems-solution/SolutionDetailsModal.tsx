@@ -15,6 +15,8 @@ import { resolveMediaUrl } from '../../../utils/media';
 import type { ProblemSubmission } from '../../../services/problemsService';
 import { neutral, radius, statusTone } from '../../../theme';
 
+const FEEDBACK_MAX_LENGTH = 4000;
+
 interface SolutionDetailModalProps {
   open: boolean;
   onClose: () => void;
@@ -243,6 +245,13 @@ export const SolutionDetailModal = ({
           value={feedback}
           disabled={gradingLocked}
           onChange={(e) => setFeedback(e.target.value)}
+          // Same limit as the backend (GradeSubmissionDto.Feedback) and the bank grading page.
+          slotProps={{ htmlInput: { maxLength: FEEDBACK_MAX_LENGTH } }}
+          helperText={
+            feedback.length > FEEDBACK_MAX_LENGTH - 200
+              ? t('integrationProblem.grading.feedbackLeft', { count: FEEDBACK_MAX_LENGTH - feedback.length })
+              : undefined
+          }
           placeholder={t('trainer.solutionDetail.feedbackPlaceholder', 'Optional feedback for the student')}
           sx={{ mb: 3, '& .MuiOutlinedInput-root': { borderRadius: '12px' } }}
         />
