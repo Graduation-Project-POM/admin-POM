@@ -111,7 +111,8 @@ const FilterChipsStack = styled(Stack)({
   gap: '8px',
 });
 
-const StyledChip = styled(Chip)<{ active?: boolean }>(({ active }) => ({
+// `active` only styles the chip; keep it off the DOM element (React warned about it).
+const StyledChip = styled(Chip, { shouldForwardProp: (prop) => prop !== 'active' })<{ active?: boolean }>(({ active }) => ({
   borderRadius: '10px',
   fontWeight: active ? 700 : 500,
   fontSize: '13px',
@@ -258,7 +259,7 @@ export const ProblemBank: React.FC = () => {
           {row.difficulty === 'Easy' && <Zap size={12} />}
           {row.difficulty === 'Medium' && <Target size={12} />}
           {row.difficulty === 'Hard' && <Flame size={12} />}
-          {row.difficulty}
+          {t(`problem.difficulty.${row.difficulty}`, row.difficulty)}
         </DifficultyBadge>
       ),
     },
@@ -371,7 +372,7 @@ export const ProblemBank: React.FC = () => {
               <FilterChipsStack>
                 <StyledChip label={t('common.all')} onClick={() => setSelectedDifficulty('All')} active={selectedDifficulty === 'All'} size="small" />
                 {DIFFICULTIES.map((d) => (
-                  <StyledChip key={d} label={d} onClick={() => setSelectedDifficulty(d)} active={selectedDifficulty === d} size="small" />
+                  <StyledChip key={d} label={t(`problem.difficulty.${d}`, d)} onClick={() => setSelectedDifficulty(d)} active={selectedDifficulty === d} size="small" />
                 ))}
               </FilterChipsStack>
             </FilterGroup>
