@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Box, Button, Typography, Paper, Container, Alert, CircularProgress } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -9,9 +9,12 @@ import { LanguageToggle } from "../../common/LanguageToggle";
 import { useAuth } from "../../../services/AuthContext";
 
 /**
- * Opened from an e-mailed link that needs no input: /verify-email?token=...
- * (mode "verify") or /confirm-email-change?token=... (mode "emailChange").
- * The token is sent once; the page then shows the result.
+ * Opened from an e-mailed link: /verify-email?token=... (mode "verify") or
+ * /confirm-email-change?token=... (mode "emailChange").
+ *
+ * Opening the page changes nothing: mail scanners and link previews open links
+ * automatically, so the token is sent (POST) only when the person presses the
+ * confirm button, and only once. The page then shows the result.
  */
 export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }) {
   const { t } = useTranslation();
@@ -21,14 +24,15 @@ export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }
   const token = searchParams.get("token") ?? "";
   const k = mode === "verify" ? "verifyEmail" : "confirmEmailChange";
 
-  const [state, setState] = useState<"working" | "done" | "failed">(token ? "working" : "failed");
+  const [state, setState] = useState<"ready" | "working" | "done" | "failed">(token ? "ready" : "failed");
   const [error, setError] = useState("");
   const sent = useRef(false);
 
-  useEffect(() => {
-    // Links are single-use: never send the same token twice (StrictMode runs effects twice).
+  const confirm = () => {
+    // Links are single-use: never send the same token twice (double clicks included).
     if (!token || sent.current) return;
     sent.current = true;
+    setState("working");
     (mode === "verify" ? verifyEmail(token) : confirmEmailChange(token))
       .then(() => {
         setState("done");
@@ -39,7 +43,7 @@ export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }
         setError(getApiErrorMessage(err, t(`${k}.failed`)));
         setState("failed");
       });
-  }, [token, mode, k, t, sessionToken, logout]);
+  };
 
   return (
     <Container component="main" maxWidth="sm">
@@ -49,6 +53,17 @@ export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }
           <Typography component="h1" variant="h4" sx={titleStyles}>
             {t(`${k}.title`)}
           </Typography>
+
+          {state === "ready" && (
+            <Box sx={formStyles}>
+              <Typography variant="body2" color="text.secondary" sx={subtitleStyles}>
+                {t(`${k}.prompt`)}
+              </Typography>
+              <Button fullWidth variant="contained" sx={buttonStyles} onClick={confirm}>
+                {t(`${k}.confirmButton`)}
+              </Button>
+            </Box>
+          )}
 
           {state === "working" && (
             <>

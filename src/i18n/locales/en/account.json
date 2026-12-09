@@ -11,12 +11,16 @@
   },
   "verifyEmail": {
     "title": "Confirm e-mail address",
+    "prompt": "To confirm that this e-mail address belongs to you, press the button below.",
+    "confirmButton": "Confirm my e-mail address",
     "working": "Confirming your address…",
     "successMessage": "Your e-mail address is confirmed. An administrator will review your registration; you can sign in once it is approved.",
     "failed": "This link is no longer valid. Please request a new one."
   },
   "confirmEmailChange": {
     "title": "Confirm new e-mail address",
+    "prompt": "To use this address for your account, press the button below. You will then be signed out on all devices and sign in again.",
+    "confirmButton": "Confirm the new address",
     "working": "Confirming your new address…",
     "successMessage": "Your e-mail address has been changed. Please sign in again.",
     "failed": "This link is no longer valid. Please request the change again.",
