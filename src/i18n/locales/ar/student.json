@@ -270,7 +270,8 @@
       "ongoingInstructions": "اقرأ كل سؤال بعناية. يمكنك تقديم حلك كنص أو صورة أو كليهما.",
       "statusOngoing": "جارية",
       "resultsTitle": "{{title}} - النتائج",
-      "endedDescription": "انتهت هذه المسابقة. تم تقييم حلولك من قِبل المدرّب.",
+      "endedDescription": "انتهت هذه المسابقة. تظهر الدرجات هنا بعد أن يراجع المدرّب حلولك.",
+      "notGraded": "لم تُقيَّم",
       "averageGrade": "متوسط الدرجات",
       "columns": {
         "problem": "المسألة",

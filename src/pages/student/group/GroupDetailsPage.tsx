@@ -773,9 +773,11 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
   // Ended and cancelled contests: read-only results (never a submit button).
   const selectedCancelled = selectedContest?.status === 'Cancelled';
   if (viewingProblems && (selectedContest?.status === 'Ended' || selectedCancelled)) {
-    const totalGrade = contestProblems.reduce((sum, p) => sum + (p.grade || 0), 0);
-    const maxTotalGrade = contestProblems.reduce((sum, p) => sum + (p.maxGrade || 0), 0);
-    const averageGrade = maxTotalGrade > 0 ? Math.round((totalGrade / maxTotalGrade) * 100) : 0;
+    // Only graded problems count: an ungraded solution is not a grade of 0.
+    const gradedProblems = contestProblems.filter((p) => p.graded);
+    const totalGrade = gradedProblems.reduce((sum, p) => sum + (p.grade || 0), 0);
+    const maxTotalGrade = gradedProblems.reduce((sum, p) => sum + (p.maxGrade || 0), 0);
+    const averageGrade = maxTotalGrade > 0 ? Math.round((totalGrade / maxTotalGrade) * 100) : null;
 
     return (
       <StyledContainer>
@@ -801,8 +803,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
                 {t('contest.view.viewLeaderboard')}
               </Button>
               <Box sx={{ textAlign: 'center', p: 2, bgcolor: neutral[0], borderRadius: '12px', border: `1px solid ${neutral[200]}` }}>
-                <Typography sx={{ fontWeight: 800, color: getGradeColor(averageGrade), fontSize: '28px', lineHeight: 1 }}>
-                  {averageGrade}%
+                <Typography sx={{ fontWeight: 800, color: averageGrade == null ? neutral[400] : getGradeColor(averageGrade), fontSize: '28px', lineHeight: 1 }}>
+                  {averageGrade == null ? '—' : `${averageGrade}%`}
                 </Typography>
                 <Typography variant="body2" sx={{ color: neutral[400], fontWeight: 600, fontSize: '11px', textTransform: 'uppercase' }}>
                   {t('student.groupDetails.averageGrade')}
@@ -851,7 +853,11 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
             {
               id: 'grade',
               label: t('student.groupDetails.columns.grade'),
-              render: (row) => (
+              render: (row) => !row.graded ? (
+                <Typography variant="body2" sx={{ color: neutral[500], fontWeight: 600 }}>
+                  {t('student.groupDetails.notGraded')}
+                </Typography>
+              ) : (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <Typography sx={{ fontWeight: 800, color: getGradeColor(gradePercent(row.grade, row.maxGrade)), fontSize: '16px' }}>
                     {row.grade}
@@ -1027,14 +1033,20 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
                   {t('student.groupDetails.yourGrade')}
                 </Typography>
               </Box>
-              <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
-                <Typography sx={{ fontWeight: 800, color: getGradeColor(gradePercent(feedbackProblem?.grade || 0, feedbackProblem?.maxGrade || 0)), fontSize: '36px', lineHeight: 1 }}>
-                  {feedbackProblem?.grade}
+              {feedbackProblem?.graded ? (
+                <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
+                  <Typography sx={{ fontWeight: 800, color: getGradeColor(gradePercent(feedbackProblem.grade || 0, feedbackProblem.maxGrade || 0)), fontSize: '36px', lineHeight: 1 }}>
+                    {feedbackProblem.grade}
+                  </Typography>
+                  <Typography sx={{ color: neutral[400], fontSize: '18px', fontWeight: 600 }}>
+                    / {feedbackProblem.maxGrade}
+                  </Typography>
+                </Box>
+              ) : (
+                <Typography sx={{ fontWeight: 700, color: neutral[500], fontSize: '18px' }}>
+                  {t('student.groupDetails.notGraded')}
                 </Typography>
-                <Typography sx={{ color: neutral[400], fontSize: '18px', fontWeight: 600 }}>
-                  / {feedbackProblem?.maxGrade}
-                </Typography>
-              </Box>
+              )}
             </Box>
 
             <Box sx={{ mb: 3 }}>

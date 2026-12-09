@@ -270,7 +270,8 @@
       "ongoingInstructions": "Read each question carefully. You can submit your solution as text, image, or both.",
       "statusOngoing": "Ongoing",
       "resultsTitle": "{{title}} - Results",
-      "endedDescription": "This contest has ended. Your solutions have been graded by the trainer.",
+      "endedDescription": "This contest has ended. Grades appear here once the trainer has reviewed your solutions.",
+      "notGraded": "Not graded",
       "averageGrade": "Average Grade",
       "columns": {
         "problem": "Problem",
