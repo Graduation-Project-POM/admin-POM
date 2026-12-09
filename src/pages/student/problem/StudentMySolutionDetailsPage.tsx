@@ -32,9 +32,13 @@ export const StudentMySolutionDetailsPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  // silent: refresh in place (fresh image links) without the loading state, so the
+  // cards stay mounted and an image that is really missing is not retried again.
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const id = Number(problemId);
       // The community list only has published solutions, so the student's own
@@ -54,11 +58,14 @@ export const StudentMySolutionDetailsPage = () => {
         contestSubmissions: mergeById(result.contestSubmissions, drafts?.contestSubmissions),
       });
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t('student.mySolutionDetails.notFound')));
+      if (!silent) setError(getApiErrorMessage(err, t('student.mySolutionDetails.notFound')));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [problemId, t]);
+
+  // Image links expire after a few minutes: fetch fresh ones in place.
+  const refreshMedia = useCallback(() => void load(true), [load]);
 
   useEffect(() => {
     load();
@@ -152,7 +159,8 @@ export const StudentMySolutionDetailsPage = () => {
                   key={`${x.source}-${x.submission.id}`}
                   submission={x.submission}
                   source={x.source}
-                  onChanged={load}
+                  onChanged={() => void load()}
+                  onMediaExpired={refreshMedia}
                 />
               ))}
               {others.length > 0 && <Divider sx={{ my: 1 }} />}
@@ -168,7 +176,8 @@ export const StudentMySolutionDetailsPage = () => {
                   key={`${x.source}-${x.submission.id}`}
                   submission={x.submission}
                   source={x.source}
-                  onChanged={load}
+                  onChanged={() => void load()}
+                  onMediaExpired={refreshMedia}
                 />
               ))}
             </>
