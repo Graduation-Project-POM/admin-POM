@@ -17,8 +17,11 @@
         "visibility": "Visibility",
         "status": "Status",
         "stats": "Stats",
-        "publisher": "Publisher"
+        "publisher": "Publisher",
+        "points": "Points",
+        "solved": "Solved"
       },
+      "solvedSuffix": "solved",
       "stats": {
         "submissions": "{{count}} submissions",
         "success": "{{rate}}% success"
@@ -48,6 +51,8 @@
       "error": "Failed to delete problem"
     },
     "form": {
+      "points": "Points",
+      "pointsHelp": "Between 1 and 1000",
       "createTitle": "Create New Problem",
       "editTitle": "Edit Problem",
       "problemTitle": "Problem Title",

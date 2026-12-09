@@ -310,7 +310,7 @@ export const ProblemsPage = () => {
       label: t("problem.list.columns.difficulty"),
       render: (row: Problem) => (
         <DifficultyChip
-          label={row.difficulty}
+          label={t(`problem.difficulty.${row.difficulty}`, row.difficulty)}
           difficulty={row.difficulty}
         />
       ),
@@ -337,7 +337,7 @@ export const ProblemsPage = () => {
       label: t("problem.list.columns.status"),
       render: (row: Problem) => (
         <Chip
-          label={row.status}
+          label={t(`problem.status.${row.status}`, row.status)}
           sx={{
             fontSize: "11px",
             height: "22px",

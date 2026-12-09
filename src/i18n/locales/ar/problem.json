@@ -17,8 +17,11 @@
         "visibility": "الظهور",
         "status": "الحالة",
         "stats": "الإحصائيات",
-        "publisher": "الناشر"
+        "publisher": "الناشر",
+        "points": "النقاط",
+        "solved": "الحلول"
       },
+      "solvedSuffix": "حلّ",
       "stats": {
         "submissions": "{{count}} محاولة",
         "success": "{{rate}}% نسبة النجاح"
@@ -48,6 +51,8 @@
       "error": "فشل حذف المسألة"
     },
     "form": {
+      "points": "النقاط",
+      "pointsHelp": "من 1 إلى 1000",
       "createTitle": "إنشاء مسألة جديدة",
       "editTitle": "تعديل المسألة",
       "problemTitle": "عنوان المسألة",
