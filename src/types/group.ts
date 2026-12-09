@@ -1,3 +1,5 @@
+import type { ContestStatus } from "./contest";
+
 export interface Group {
   id: number;
   name: string;
@@ -38,4 +40,9 @@ export interface GroupContest {
   endAt: string;
   // Distinct students who submitted to the contest (from any of its groups).
   participantCount?: number;
+  // Contest state from the backend (1 Upcoming, 2 Running, 3 Ended, 4 Cancelled):
+  // derived from the dates, except that Cancelled overrides them.
+  status: ContestStatus;
+  // When the contest was cancelled (UTC); null unless cancelled.
+  cancelledAt: string | null;
 }

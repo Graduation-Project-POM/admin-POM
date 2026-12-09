@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { SharedTable } from "../../../components/ui/table/tables";
-import { Avatar, Typography, Box, Chip } from "@mui/material";
+import { Alert, Avatar, Typography, Box, Chip } from "@mui/material";
 import { styled } from "@mui/material/styles";
 import Create from "./Create";
 import Edit from "./Edit";
@@ -12,8 +12,8 @@ import {
   roleIdToLabel,
   type BackendUser,
 } from "../../../services/userService";
-import { getApiErrorMessage, toDisplayError } from "../../../utils/apiError";
-import { neutral, statusTone } from '../../../theme';
+import { DisplayError, getApiErrorCode, getApiErrorMessage } from "../../../utils/apiError";
+import { neutral, radius, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 
 type User = {
@@ -84,6 +84,11 @@ export const AdminUsersPage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<EditUserData | null>(null);
+  // Outcome of the last delete operation: how many were deleted, which failed and why.
+  const [deleteResult, setDeleteResult] = useState<{
+    deleted: number;
+    failures: { id: string; name: string; reason: string }[];
+  } | null>(null);
 
   const [confirmConfig, setConfirmConfig] = useState<{
     open: boolean;
@@ -120,13 +125,32 @@ export const AdminUsersPage = () => {
     loadUsers();
   }, [loadUsers]);
 
+  // Why one deletion failed, in words the admin can act on. An account with related
+  // records is never deleted; deactivating it is a separate action (Edit user).
+  const deleteFailureReason = (err: unknown) =>
+    getApiErrorCode(err) === "ACCOUNT_HAS_HISTORY"
+      ? t("admin.users.delete.hasHistory")
+      : getApiErrorMessage(err, t("admin.users.form.deleteError"));
+
   const removeUsers = async (ids: string[]) => {
-    try {
-      await Promise.all(ids.map((id) => deleteUser(Number(id))));
-      await loadUsers();
-    } catch (err: unknown) {
-      throw toDisplayError(err, t("admin.users.form.deleteError"));
+    // Every selected user is attempted, whatever happens to the others.
+    const results = await Promise.allSettled(ids.map((id) => deleteUser(Number(id))));
+    const nameOf = (id: string) => users.find((u) => u.id === id)?.name || `#${id}`;
+    const failures = results.flatMap((result, i) =>
+      result.status === "rejected"
+        ? [{ id: ids[i], name: nameOf(ids[i]), reason: deleteFailureReason(result.reason) }]
+        : [],
+    );
+    const deleted = ids.length - failures.length;
+
+    // A single deletion that failed changed nothing: keep the dialog open with the reason.
+    if (ids.length === 1 && failures.length === 1) {
+      throw new DisplayError(failures[0].reason);
     }
+
+    // Deleted users disappear, failed ones stay listed.
+    await loadUsers();
+    setDeleteResult(ids.length > 1 || failures.length > 0 ? { deleted, failures } : null);
   };
 
   const handleDelete = (selectedIds: string[]) => {
@@ -221,6 +245,36 @@ export const AdminUsersPage = () => {
 
       {error && (
         <ErrorState message={error} onClose={() => setError(null)} />
+      )}
+
+      {deleteResult && (
+        <Alert
+          severity={deleteResult.failures.length === 0 ? "success" : deleteResult.deleted > 0 ? "warning" : "error"}
+          onClose={() => setDeleteResult(null)}
+          sx={{ mb: 2, borderRadius: `${radius.lg}px` }}
+        >
+          {deleteResult.deleted > 0 && (
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {t("admin.users.delete.resultDeleted", { count: deleteResult.deleted })}
+            </Typography>
+          )}
+          {deleteResult.failures.length > 0 && (
+            <>
+              <Typography variant="body2" sx={{ fontWeight: 600, mt: deleteResult.deleted > 0 ? 1 : 0 }}>
+                {t("admin.users.delete.resultFailed", { count: deleteResult.failures.length })}
+              </Typography>
+              <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+                {deleteResult.failures.map((f) => (
+                  <li key={f.id}>
+                    <Typography variant="body2">
+                      <strong>{f.name}</strong>: {f.reason}
+                    </Typography>
+                  </li>
+                ))}
+              </Box>
+            </>
+          )}
+        </Alert>
       )}
 
       {loading ? (

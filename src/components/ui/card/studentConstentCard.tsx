@@ -42,6 +42,11 @@ const StatusChip = styled(Box)<{ status: string }>(({ status }) => ({
     color: neutral[500],
     border: `1px solid ${neutral[200]}`,
   }),
+  ...(status === 'Cancelled' && {
+    backgroundColor: statusTone.danger.bg,
+    color: statusTone.danger.fg,
+    border: `1px solid ${statusTone.danger.border}`,
+  }),
 }));
 
 const getDifficultyColor = (difficulty: string) => {
@@ -158,7 +163,9 @@ export const ContestCard: React.FC<ContestCardProps> = ({ contest, onViewProblem
               disabled
               sx={{ flex: 1, py: 0.5, fontSize: '12px' }}
             >
-              {t('ui.studentContestCard.comingSoon')}
+              {contest.status === 'Cancelled'
+                ? t('ui.studentContestCard.cancelled', 'Cancelled')
+                : t('ui.studentContestCard.comingSoon')}
             </Button>
           )}
         </Box>

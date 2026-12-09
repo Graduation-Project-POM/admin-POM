@@ -1,5 +1,5 @@
 import { api } from "./authService";
-import { studentService, type StudentOption } from "./studentService";
+import { studentService, getMyStudentProfile, type StudentOption } from "./studentService";
 import { trainerService } from "./trainerService";
 import { groupService } from "./groupService";
 import { contestService } from "./contestService";
@@ -30,7 +30,8 @@ export interface StudentDashboardData {
   totalProblems: number;
   problemsSolved: number; 
   gradedCount: number;
-  averageGrade: number;
+  // Percent from the backend (one decimal); null when nothing is graded or it is unavailable.
+  averageGrade: number | null;
   submissions: Submission[];
 }
 
@@ -79,21 +80,20 @@ export const dashboardService = {
   },
 
   getStudentData: async (): Promise<StudentDashboardData> => {
-    const [groups, problems, submissions] = await Promise.all([
+    const [groups, problems, submissions, profile] = await Promise.all([
       groupService.getMyGroups().catch(() => []),
       getProblems().catch(() => []),
       getMySubmissions().catch(() => []),
+      getMyStudentProfile().catch(() => null),
     ]);
-    const graded = submissions.filter((s) => s.grade != null);
-    const averageGrade = graded.length
-      ? Math.round(graded.reduce((a, s) => a + (s.grade ?? 0), 0) / graded.length)
-      : 0;
+    // The average grade and its count come from the backend's single definition
+    // (cancelled contests and bank work excluded), not from the submission list.
     return {
       groups,
       totalProblems: problems.length,
       problemsSolved: submissions.length,
-      gradedCount: graded.length,
-      averageGrade,
+      gradedCount: profile?.gradedCount ?? 0,
+      averageGrade: profile?.averageGradePercent ?? null,
       submissions,
     };
   },

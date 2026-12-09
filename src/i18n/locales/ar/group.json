@@ -62,6 +62,8 @@
       "assignTrainer": "تعيين مدرب",
       "selectTrainer": "اختر مدربًا...",
       "noTrainers": "لا يوجد مدربون متاحون",
+      "trainerDeactivated": "معطّل",
+      "currentTrainerDeactivated": "حساب المدرب الحالي معطّل. يمكنك إبقاء هذا التعيين وتعديل التفاصيل الأخرى، أو إعادة تعيين المجموعة لمدرب نشط.",
       "members": "الأعضاء",
       "autoCoachNote": "سيتم تعيينك كمدرّب لهذه المجموعة.",
       "membersSelected": "{{count}} محدد",

@@ -8,8 +8,15 @@ export interface MyStudentProfile {
   nationalId: string;
   problemSolved: number;
   score: number;
-  totalPoints: number;   
-  rank: number;         
+  totalPoints: number;
+  rank: number;
+  // Average grade (backend definition): graded contest submissions in contests that are
+  // not cancelled, earned points against maximum points. averageGradePercent is null
+  // when nothing is graded yet (0 is a real 0%).
+  gradedCount?: number | null;
+  gradedPoints?: number | null;
+  gradedMaxPoints?: number | null;
+  averageGradePercent?: number | null;
   joinYear: string;
   isAccepted: boolean;
   basicUser?: {

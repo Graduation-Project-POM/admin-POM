@@ -28,7 +28,8 @@
       "end": "النهاية: {{date}}",
       "startLabel": "البداية",
       "endLabel": "النهاية",
-      "problems": "المسائل"
+      "problems": "المسائل",
+      "cancelled": "ملغاة"
     },
     "groupCard": {
       "students": "{{count}} طالب",
@@ -44,7 +45,8 @@
       "viewProblemsGrades": "عرض المسائل والدرجات",
       "comingSoon": "قريباً",
       "startShort": "البداية",
-      "endShort": "النهاية"
+      "endShort": "النهاية",
+      "cancelled": "ملغاة"
     },
     "studentGroupCard": {
       "trainerLabel": "المدرب: {{name}}",

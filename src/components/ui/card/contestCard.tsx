@@ -8,12 +8,13 @@ import {
   Divider,
   styled,
   IconButton,
+  Chip,
 } from '@mui/material';
 import { Calendar, Users, Trophy, Clock, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ContestData } from '../../../types';
 import { formatDateTime } from '../../../utils/datetime';
-import { brand, cardSurface, neutral, statPill } from '../../../theme';
+import { brand, cardSurface, neutral, statPill, statusTone } from '../../../theme';
 
 const StyledCard = styled(Card)({
   ...cardSurface,
@@ -97,6 +98,19 @@ export const ContestCard: React.FC<ContestCardProps> = ({
         <Typography variant="h6" sx={{ fontWeight: 700, color: neutral[800], mb: 1 }}>
           {title}
         </Typography>
+        {contest.status === 'Cancelled' && (
+          <Chip
+            label={t('ui.contestCard.cancelled', 'Cancelled')}
+            size="small"
+            sx={{
+              fontWeight: 700,
+              fontSize: '11px',
+              height: 22,
+              bgcolor: statusTone.danger.bg,
+              color: statusTone.danger.fg,
+            }}
+          />
+        )}
       </CardHeader>
 
       <CardContent sx={{ pt: 0, flex: 1 }}>
@@ -147,8 +161,8 @@ export const ContestCard: React.FC<ContestCardProps> = ({
           >
             {t('buttons.view')}
           </Button>
-          {/* Ended contests are read-only — no edit action (backend enforces too). */}
-          {contest.status !== 'Ended' && (
+          {/* Ended and cancelled contests are read-only — no edit action (backend enforces too). */}
+          {contest.status !== 'Ended' && contest.status !== 'Cancelled' && (
             <Button
               variant="outlined"
               size="small"

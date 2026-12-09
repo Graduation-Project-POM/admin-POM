@@ -40,7 +40,7 @@ import { StudentProgressModal } from '../../trainer/problems-solution/StudentPro
 import { SolutionDetailModal } from '../../trainer/problems-solution/SolutionDetailsModal';
 import { getApiErrorMessage, toDisplayError, DisplayError } from '../../../utils/apiError';
 import { DIFFICULTY_LABEL, DIFFICULTY_FROM_LABEL, type ProblemExample } from '../../../types/problem';
-import { getContestStatus, getContestStatusNumber } from '../../../utils/contestStatus';
+import { getContestStatusNumber, getGroupContestStatus } from '../../../utils/contestStatus';
 import { brand, neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 
@@ -274,7 +274,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                     return {
                         id: String(x.contestId),
                         title: x.title,
-                        status: getContestStatus(d?.startAt ?? x.addDate, d?.endAt ?? x.addDate),
+                        status: getGroupContestStatus(x.status, d?.startAt ?? x.startAt, d?.endAt ?? x.endAt),
                         difficulty: (d && DIFFICULTY_LABEL[d.difficulty]) || 'Medium',
                         participants: d?.studentCount ?? 0,
                         problemsCount: d?.problemCount ?? 0,

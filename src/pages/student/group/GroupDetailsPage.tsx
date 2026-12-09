@@ -6,7 +6,7 @@ import { contestService } from '../../../services/contestService';
 import { problemsService } from '../../../services/problemsService';
 import { getApiErrorMessage } from '../../../utils/apiError';
 import { resolveMediaUrl, checkImageFile, IMAGE_ACCEPT } from '../../../utils/media';
-import { getContestStatus } from '../../../utils/contestStatus';
+import { getGroupContestStatus } from '../../../utils/contestStatus';
 import { DIFFICULTY_LABEL } from '../../../types/problem';
 import type { ProblemExample } from '../../../services/problemService';
 import { ProblemConstraintsExamples } from '../../../components/problem/ProblemConstraintsExamples';
@@ -196,7 +196,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
           return {
             id: String(x.contestId),
             title: x.title,
-            status: getContestStatus(x.startAt, x.endAt),
+            status: getGroupContestStatus(x.status, x.startAt, x.endAt),
             difficulty: 'Medium',
             participants: x.participantCount ?? 0,
             problemsCount: 0,

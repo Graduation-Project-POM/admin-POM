@@ -108,7 +108,8 @@ const CreateGroups = ({ open, onClose, onSave }: CreateGroupProps) => {
 
           {isAdmin ? (
             <TrainerPicker
-              trainers={trainers}
+              // Only active trainers can be given a new group.
+              trainers={trainers.filter((tr) => tr.isActive)}
               trainerId={trainerId}
               onChange={(id) => { setTrainerId(id); setError(null); }}
             />

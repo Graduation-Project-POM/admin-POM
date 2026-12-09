@@ -139,7 +139,8 @@ const StudentDashboardPage: React.FC = () => {
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <StatCard
             title={t("student.dashboard.stats.averageGrade")}
-            value={`${data?.averageGrade ?? 0}%`}
+            // No graded work yet (or not loaded): "—", never a made-up 0%. A real 0 shows "0%".
+            value={data?.averageGrade == null ? "—" : `${data.averageGrade}%`}
             icon={Star}
             tone="warning"
             subtitle={t("student.dashboard.stats.gradedCount", { count: data?.gradedCount ?? 0 })}
