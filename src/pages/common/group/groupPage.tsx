@@ -87,7 +87,16 @@ export const GroupsPage: React.FC = () => {
         trainerId: Number(newGroup.trainerId) || 0,
       });
       if (newGroup.studentIds?.length) {
-        await groupService.addStudents(res.groupId, newGroup.studentIds);
+        try {
+          await groupService.addStudents(res.groupId, newGroup.studentIds);
+        } catch (addErr) {
+          // Creating a group and adding its members are two requests. When the
+          // members are refused (for example a deactivated student), remove the
+          // new, still-empty group so the dialog can be corrected and submitted
+          // again without leaving an empty duplicate behind.
+          await groupService.remove(res.groupId).catch(() => reload());
+          throw addErr;
+        }
       }
       await reload();
     } catch (err) {
