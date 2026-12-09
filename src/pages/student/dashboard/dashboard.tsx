@@ -170,7 +170,12 @@ const StudentDashboardPage: React.FC = () => {
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <StatCard
             title={t("student.dashboard.stats.averageGrade")}
-            value={`${data?.averageGrade ?? 0}%`}
+            // "—" until a contest submission is graded; 0% only for a real zero.
+            value={data?.averageGrade == null
+              ? "—"
+              : data.averageGrade === 0 && data.gradedPoints > 0
+                ? "<0.1%"
+                : `${Number.isInteger(data.averageGrade) ? data.averageGrade : data.averageGrade.toFixed(1)}%`}
             icon={Star}
             tone="warning"
             subtitle={t("student.dashboard.stats.gradedCount", { count: data?.gradedCount ?? 0 })}

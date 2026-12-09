@@ -14,6 +14,12 @@ export interface MyStudentProfile {
   score: number | null;
   totalPoints: number | null;
   rank: number | null;
+  // Average grade: graded contest submissions only (contests not cancelled), earned points
+  // against maximum points. averageGradePercent is null when nothing is graded yet.
+  gradedCount: number | null;
+  gradedPoints: number | null;
+  gradedMaxPoints: number | null;
+  averageGradePercent: number | null;
   joinYear: string;
   isAccepted: boolean;
   basicUser?: {

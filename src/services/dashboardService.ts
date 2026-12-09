@@ -42,7 +42,10 @@ export interface StudentDashboardData {
   // Null when the profile could not be loaded.
   stats: StudentStats | null;
   gradedCount: number;
-  averageGrade: number;
+  // Percent with one decimal; null when no contest submission has been graded (shown as "—").
+  averageGrade: number | null;
+  // Earned points behind the average: tells a real 0% from a tiny grade that rounds to 0.0.
+  gradedPoints: number;
   submissions: Submission[];
 }
 
@@ -97,10 +100,9 @@ export const dashboardService = {
       getMySubmissions().catch(() => []),
       getMyStudentProfile().catch(() => null),
     ]);
-    const graded = submissions.filter((s) => s.grade != null);
-    const averageGrade = graded.length
-      ? Math.round(graded.reduce((a, s) => a + (s.grade ?? 0), 0) / graded.length)
-      : 0;
+    // The average comes from the backend: graded contest submissions only, earned points
+    // against maximum points. (It used to average bank submissions, which are never graded,
+    // so it always showed 0%.)
     return {
       groups,
       totalProblems: problems.length,
@@ -115,8 +117,9 @@ export const dashboardService = {
             rank: me.rank ?? null,
           }
         : null,
-      gradedCount: graded.length,
-      averageGrade,
+      gradedCount: me?.gradedCount ?? 0,
+      averageGrade: me?.averageGradePercent ?? null,
+      gradedPoints: me?.gradedPoints ?? 0,
       submissions,
     };
   },
