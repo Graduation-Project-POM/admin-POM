@@ -33,7 +33,8 @@ const TableHeader = styled(Box)({
   borderBottom: `1px solid ${neutral[200]}`,
 });
 
-const TableRow = styled(Box)<{ clickable?: boolean }>(({ clickable }) => ({
+// `clickable` only styles the row; keep it off the DOM element (React warned about it).
+const TableRow = styled(Box, { shouldForwardProp: (prop) => prop !== 'clickable' })<{ clickable?: boolean }>(({ clickable }) => ({
   display: 'grid',
   alignItems: 'center',
   padding: '14px 20px',

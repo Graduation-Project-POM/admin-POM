@@ -40,7 +40,8 @@ import { StudentProgressModal } from '../../trainer/problems-solution/StudentPro
 import { SolutionDetailModal } from '../../trainer/problems-solution/SolutionDetailsModal';
 import { getApiErrorMessage, toDisplayError, DisplayError } from '../../../utils/apiError';
 import { DIFFICULTY_LABEL, DIFFICULTY_FROM_LABEL, type ProblemExample } from '../../../types/problem';
-import { getContestStatusNumber, getGroupContestStatus } from '../../../utils/contestStatus';
+import { resolveContestStatus, getContestStatusNumber } from '../../../utils/contestStatus';
+import type { UpdateContestInput } from '../../../types/contest';
 import { brand, neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 
@@ -57,6 +58,8 @@ interface GroupData {
     trainerCount: number;
     trainerName: string;
     createdDate: string;
+    // An archived group is read-only.
+    isArchived?: boolean;
 }
 
 interface Student {
@@ -142,6 +145,9 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
     const selectedContestEnded = selectedContest?.status === 'Ended';
     // Problems can be edited but not removed while the contest is running.
     const selectedContestRunning = selectedContest?.status === 'Ongoing';
+    // A cancelled contest is read-only: no problem changes and no grading.
+    const selectedContestCancelled = selectedContest?.status === 'Cancelled';
+    const isArchived = Boolean(group?.isArchived);
     
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [isEditOpen, setIsEditOpen] = useState(false);
@@ -226,6 +232,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
         title: string;
         message: string;
         onConfirm: () => void;
+        confirmLabel?: string;
+        cancelLabel?: string;
     }>({
         open: false,
         title: '',
@@ -274,12 +282,13 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                     return {
                         id: String(x.contestId),
                         title: x.title,
-                        status: getGroupContestStatus(x.status, d?.startAt ?? x.startAt, d?.endAt ?? x.endAt),
+                        // The backend's status (Cancelled overrides the dates).
+                        status: resolveContestStatus(x.status ?? d?.status, x.startAt ?? d?.startAt, x.endAt ?? d?.endAt),
                         difficulty: (d && DIFFICULTY_LABEL[d.difficulty]) || 'Medium',
-                        participants: d?.studentCount ?? 0,
+                        participants: d?.studentCount ?? x.participantCount ?? 0,
                         problemsCount: d?.problemCount ?? 0,
-                        startDate: d?.startAt ?? x.addDate,
-                        endDate: d?.endAt ?? x.addDate,
+                        startDate: x.startAt ?? d?.startAt ?? x.addDate,
+                        endDate: x.endAt ?? d?.endAt ?? x.addDate,
                     };
                 }),
             );
@@ -345,6 +354,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
     const handleCreateProblem = async (form: ProblemFormValues) => {
         if (!selectedContest) return;
         if (selectedContestEnded) throw new DisplayError(t('common.contestEnded', 'This contest has ended. Its problems can no longer be changed.'));
+        // Checked before the problem is created, so no stray problem is left behind.
+        if (selectedContestRunning || selectedContestCancelled) throw new DisplayError(t('contest.problems.addLocked'));
         try {
             const newId = await problemsService.create({
                 title: form.title,
@@ -489,23 +500,19 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
         }
     };
 
-    const handleUpdateContest = async (updated: ContestData) => {
+    // Only the fields that changed are sent (see EditContest), so a running
+    // contest never receives a locked field.
+    const handleUpdateContest = async (updated: ContestData, changes: UpdateContestInput) => {
         setTabsError(null);
         try {
-            const startAt = toIso(updated.startDate);
-            const endAt = toIso(updated.endDate);
-            await contestService.update(Number(updated.id), {
-                title: updated.title,
-                status: getContestStatusNumber(startAt, endAt),
-                difficulty: DIFFICULTY_FROM_LABEL[updated.difficulty] ?? 2,
-                startAt,
-                endAt,
-            });
+            await contestService.update(Number(updated.id), changes);
             await loadGroupData();
         } catch (err) {
             throw toDisplayError(err, t('group.details.updateContestFailed', 'Failed to update contest'));
         }
     };
+    // A contest can't be taken out of its group; it is archived instead
+    // (DELETE /Contest/{id} keeps it with all its results).
     const handleDeleteContest = (id: string) => {
         setConfirmConfig({
             open: true,
@@ -513,11 +520,30 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
             message: t('group.details.deleteContestMessage'),
             onConfirm: async () => {
                 try {
-                    await groupService.removeContest(Number(group.id), Number(id));
+                    await contestService.remove(Number(id));
                     setContests(prev => prev.filter(c => c.id !== id));
                 } catch (err) {
-                    throw toDisplayError(err, t('group.details.removeContestFailed', 'Failed to remove contest from group'));
+                    throw toDisplayError(err, t('contest.errors.deleteFailed', 'Failed to archive contest'));
                 }
+            }
+        });
+    };
+
+    // Cancelling is permanent, so it is always confirmed first.
+    const handleCancelContest = (contest: ContestData) => {
+        setConfirmConfig({
+            open: true,
+            title: t('contest.cancel.title'),
+            message: t('contest.cancel.message', { title: contest.title }),
+            confirmLabel: t('contest.cancel.confirm'),
+            cancelLabel: t('contest.cancel.keep'),
+            onConfirm: async () => {
+                try {
+                    await contestService.cancel(Number(contest.id));
+                } catch (err) {
+                    throw toDisplayError(err, t('contest.cancel.failed'));
+                }
+                await loadGroupData();
             }
         });
     };
@@ -625,11 +651,12 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                             )
                         }
                     ]}
-                    onAdd={selectedContestEnded ? undefined : () => setIsCreateProblemOpen(true)}
-                    onEdit={selectedContestEnded ? undefined : (row) => { void handleOpenEditProblem(row); }}
+                    // Problems can't be added once the contest has started or was cancelled.
+                    onAdd={selectedContestEnded || selectedContestRunning || selectedContestCancelled || isArchived ? undefined : () => setIsCreateProblemOpen(true)}
+                    onEdit={selectedContestEnded || selectedContestCancelled || isArchived ? undefined : (row) => { void handleOpenEditProblem(row); }}
                     canEditRow={(row) => row.canModify}
-                    onSingleDelete={selectedContestEnded || selectedContestRunning ? undefined : handleSingleDeleteProblem}
-                    onDelete={selectedContestEnded || selectedContestRunning ? undefined : handleBulkDeleteProblems}
+                    onSingleDelete={selectedContestEnded || selectedContestRunning || selectedContestCancelled || isArchived ? undefined : handleSingleDeleteProblem}
+                    onDelete={selectedContestEnded || selectedContestRunning || selectedContestCancelled || isArchived ? undefined : handleBulkDeleteProblems}
                     addButtonLabel={t('group.details.addProblem')}
                     searchPlaceholder={t('group.details.searchProblems')}
                 />
@@ -658,6 +685,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                     onConfirm={confirmConfig.onConfirm}
                     title={confirmConfig.title}
                     message={confirmConfig.message}
+                    confirmLabel={confirmConfig.confirmLabel}
+                    cancelLabel={confirmConfig.cancelLabel}
                 />
 
                 <StudentProgressModal
@@ -680,7 +709,10 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                     saving={gradingSaving}
                     onSaveMark={handleGradeSubmission}
                     // Nobody (Admin included) grades before the contest ends; also enforced by the backend.
+                    // A cancelled contest is never graded.
                     gradingLocked={!selectedContestEnded}
+                    gradingLockedTitle={selectedContestCancelled ? t('contest.cancelled.gradingTitle') : undefined}
+                    gradingLockedMessage={selectedContestCancelled ? t('contest.cancelled.gradingMessage') : undefined}
                 />
 
                 <ProblemDetailModal
@@ -709,6 +741,18 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                 <Typography variant="h4" sx={{ fontWeight: 800, color: neutral[800], mb: 1 }}>
                     {group.title}
                 </Typography>
+                {isArchived && (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1.5 }}>
+                        <Chip
+                            label={t('group.archive.badge')}
+                            size="small"
+                            sx={{ bgcolor: neutral[100], color: neutral[600], border: `1px solid ${neutral[200]}`, fontWeight: 700 }}
+                        />
+                        <Typography variant="body2" sx={{ color: neutral[500] }}>
+                            {t('group.archive.readOnlyNotice')}
+                        </Typography>
+                    </Box>
+                )}
                 <Typography variant="body1" sx={{ color: neutral[500], mb: 2, maxWidth: '800px' }}>
                     {group.description}
                 </Typography>
@@ -758,9 +802,11 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                                 onChange={(e) => setContestSearchQuery(e.target.value)}
                                 style={{ marginBottom: 0, flex: '1 1 240px', maxWidth: '400px' }}
                             />
-                            <Button variantType="default" startIcon={<Clock size={18} />} onClick={() => setIsCreateOpen(true)}>
-                                {t('group.details.createContest')}
-                            </Button>
+                            {!isArchived && (
+                                <Button variantType="default" startIcon={<Clock size={18} />} onClick={() => setIsCreateOpen(true)}>
+                                    {t('group.details.createContest')}
+                                </Button>
+                            )}
                         </Box>
                         
                         {tabsLoading ? (
@@ -777,6 +823,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                                         onEdit={() => { setSelectedContest(c); setIsEditOpen(true); }}
                                         onProblems={() => { setSelectedContest(c); setViewingProblems(true); setContestProblems([]); setContestProblemIds([]); void loadContestQuestions(c.id); }}
                                         onDelete={() => handleDeleteContest(c.id)}
+                                        onCancel={() => handleCancelContest(c)}
+                                        readOnly={isArchived}
                                     />
                                 ))}
                             </Box>
@@ -884,6 +932,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                 onConfirm={confirmConfig.onConfirm} 
                 title={confirmConfig.title} 
                 message={confirmConfig.message} 
+                confirmLabel={confirmConfig.confirmLabel}
+                cancelLabel={confirmConfig.cancelLabel}
             />
         </StyledContainer>
     );

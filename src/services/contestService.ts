@@ -49,6 +49,14 @@ export const contestService = {
     await api.put(`${BASE}/${id}`, input);
   },
 
+  // POST /Contest/{id}/cancel — cancels an upcoming or running contest.
+  // Permanent: a cancelled contest can never be reactivated.
+  cancel: async (id: number): Promise<Contest> => {
+    const { data } = await api.post<Contest>(`${BASE}/${id}/cancel`);
+    return data;
+  },
+
+  // DELETE /Contest/{id} — archives the contest (kept with all its results).
   remove: async (id: number): Promise<void> => {
     await api.delete(`${BASE}/${id}`);
   },

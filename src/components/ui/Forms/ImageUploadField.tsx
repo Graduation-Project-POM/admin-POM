@@ -5,7 +5,7 @@ import { ImagePlus, X } from "lucide-react";
 import { Button } from "../button/Button";
 import { Label } from "../label/Label";
 import { problemsService } from "../../../services/problemsService";
-import { resolveMediaUrl } from "../../../utils/media";
+import { resolveMediaUrl, checkImageFile, IMAGE_ACCEPT } from "../../../utils/media";
 import { getApiErrorMessage } from "../../../utils/apiError";
 import { neutral, radius, statusTone } from '../../../theme';
 
@@ -13,6 +13,8 @@ interface ImageUploadFieldProps {
   label: string;
   value: string;
   onChange: (url: string) => void;
+  /** Read-only: the image is shown but can't be changed or removed. */
+  disabled?: boolean;
 }
 
 
@@ -20,6 +22,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
   label,
   value,
   onChange,
+  disabled = false,
 }) => {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -30,6 +33,15 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
     const file = e.target.files?.[0];
     e.target.value = ""; 
     if (!file) return;
+    const fileProblem = checkImageFile(file);
+    if (fileProblem) {
+      setError(
+        fileProblem === "size"
+          ? t("student.groupDetails.imageTooLarge", "The image must be 5 MB or smaller.")
+          : t("student.groupDetails.imageTypeInvalid", "Unsupported image type. Use PNG, JPG, GIF or WEBP."),
+      );
+      return;
+    }
     setError(null);
     setUploading(true);
     try {
@@ -55,7 +67,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_ACCEPT}
         hidden
         onChange={handleFile}
       />
@@ -70,7 +82,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
             uploading ? <CircularProgress size={16} /> : <ImagePlus size={16} />
           }
           onClick={() => inputRef.current?.click()}
-          disabled={uploading}
+          disabled={uploading || disabled}
         >
           {uploading
             ? t("problem.form.imageUploading", "Uploading...")
@@ -78,7 +90,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
               ? t("problem.form.imageChange", "Change image")
               : t("problem.form.imageChoose", "Choose image")}
         </Button>
-        {value && !uploading && (
+        {value && !uploading && !disabled && (
           <Button
             type="button"
             variantType="danger"

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -9,8 +9,9 @@ import {
   Avatar,
   Chip,
   TextField,
+  Alert,
 } from '@mui/material';
-import { ArrowLeft, CheckCircle2, FileCode } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, FileCode, Lock } from 'lucide-react';
 import { Button } from '../../../components/ui/button/Button';
 import { getApiErrorMessage } from '../../../utils/apiError';
 import {
@@ -21,7 +22,9 @@ import {
   type Submission,
 } from '../../../services/problemService';
 import { problemsService, type ProblemSubmission } from '../../../services/problemsService';
-import { resolveMediaUrl } from '../../../utils/media';
+import { MediaImage } from '../../../components/common/MediaImage';
+import { contestService } from '../../../services/contestService';
+import { ContestStatus } from '../../../types/contest';
 import { ProblemDiscussion } from '../../../components/discussion/ProblemDiscussion';
 import { ProblemConstraintsExamples } from '../../../components/problem/ProblemConstraintsExamples';
 import { brand, neutral, statusTone } from '../../../theme';
@@ -43,14 +46,21 @@ const contestToSubmission = (s: ProblemSubmission): Submission => ({
 const initials = (name: string) =>
   name.trim().split(/\s+/).map((n) => n[0]).join('').slice(0, 2).toUpperCase() || '?';
 
+const FEEDBACK_MAX_LENGTH = 4000;
+
 const SubmissionCard = ({
   submission,
   canGrade = false,
+  gradingLocked = false,
   onGrade,
+  onImageExpired,
 }: {
   submission: Submission;
   canGrade?: boolean;
+  /** Shows the grade but keeps it read-only (contest cancelled or not ended yet). */
+  gradingLocked?: boolean;
   onGrade?: (submissionId: number, score: number, feedback: string) => Promise<void>;
+  onImageExpired?: () => void;
 }) => {
   const { t } = useTranslation();
   const maxPts = submission.problemPoints ?? 100;
@@ -62,7 +72,7 @@ const SubmissionCard = ({
   const handleSave = async () => {
     const value = Number(grade);
     if (grade === '' || Number.isNaN(value) || value < 0 || value > maxPts) {
-      setGradeError(t('problem.details.gradeRange', `Grade must be between 0 and ${maxPts}.`));
+      setGradeError(t('problem.details.gradeRange', { max: maxPts }));
       return;
     }
     setGradeError(null);
@@ -114,6 +124,7 @@ const SubmissionCard = ({
                     type="number"
                     size="small"
                     value={grade}
+                    disabled={gradingLocked}
                     onChange={(e) => setGrade(e.target.value)}
                     slotProps={{ htmlInput: { min: 0, max: maxPts, style: { width: 60, textAlign: 'center', fontWeight: 700 } } }}
                   />
@@ -126,7 +137,14 @@ const SubmissionCard = ({
                 minRows={2}
                 placeholder={t('problem.details.feedbackPlaceholder', 'Feedback (optional)')}
                 value={feedback}
+                disabled={gradingLocked}
                 onChange={(e) => setFeedback(e.target.value)}
+                slotProps={{ htmlInput: { maxLength: FEEDBACK_MAX_LENGTH } }}
+                helperText={
+                  feedback.length > FEEDBACK_MAX_LENGTH - 200
+                    ? t('integrationProblem.grading.feedbackLeft', { count: FEEDBACK_MAX_LENGTH - feedback.length })
+                    : undefined
+                }
               />
               {gradeError && (
                 <Typography variant="caption" sx={{ color: statusTone.danger.solid }}>{gradeError}</Typography>
@@ -137,7 +155,7 @@ const SubmissionCard = ({
                 startIcon={<CheckCircle2 size={16} />}
                 sx={{ bgcolor: statusTone.success.fg, '&:hover': { bgcolor: statusTone.success.fg } }}
                 onClick={handleSave}
-                disabled={saving}
+                disabled={saving || gradingLocked}
               >
                 {saving ? t('problem.details.saving', 'Saving...') : t('problem.details.saveGrade', 'Save grade')}
               </Button>
@@ -169,13 +187,13 @@ const SubmissionCard = ({
           )}
           {submission.photoUrl && (
             <Box sx={{ mt: submission.solutionText ? 2 : 0, textAlign: 'center' }}>
-              <a href={resolveMediaUrl(submission.photoUrl) ?? undefined} target="_blank" rel="noopener noreferrer">
-                <img
-                  src={resolveMediaUrl(submission.photoUrl) ?? undefined}
-                  alt="solution"
-                  style={{ maxWidth: '100%', maxHeight: '480px', borderRadius: '8px', display: 'inline-block' }}
-                />
-              </a>
+              <MediaImage
+                src={submission.photoUrl}
+                alt={t('problem.details.solution')}
+                onExpired={onImageExpired}
+                openFullSize
+                sx={{ maxWidth: '100%', maxHeight: '480px', borderRadius: '8px', display: 'inline-block' }}
+              />
             </Box>
           )}
         </Box>
@@ -202,11 +220,51 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [submissionsError, setSubmissionsError] = useState<string | null>(null);
+  // Contest view: the contest's state decides whether grading is open.
+  const [contestState, setContestState] = useState<{ id: number; status: number } | null>(null);
+  const contestStatus =
+    source === 'contest' && contestState != null && contestState.id === contestId ? contestState.status : null;
+
+  const loadSubmissions = useCallback(async (id: number) => {
+    if (source === 'contest') {
+      const subs = await problemsService.getSubmissions(id, contestId);
+      return subs.map(contestToSubmission);
+    }
+    return getSubmissions(id);
+  }, [source, contestId]);
+
+  useEffect(() => {
+    if (source !== 'contest' || contestId == null) return;
+    let ignore = false;
+    contestService
+      .getById(contestId)
+      .then((c) => { if (!ignore) setContestState({ id: contestId, status: Number(c.status) }); })
+      // Unknown state: grading stays available and the server's answer is shown.
+      .catch(() => { if (!ignore) setContestState(null); });
+    return () => { ignore = true; };
+  }, [source, contestId]);
+
+  // Image links expire after a few minutes; these fetch fresh ones without a full reload.
+  const refreshProblem = () => {
+    getProblemById(Number(problemId)).then(setProblem).catch(() => { /* placeholder stays */ });
+  };
+  const refreshingSubmissions = useRef(false);
+  const refreshSubmissions = () => {
+    // Several images can expire at once; one request refreshes them all.
+    if (refreshingSubmissions.current) return;
+    refreshingSubmissions.current = true;
+    loadSubmissions(Number(problemId))
+      .then(setSubmissions)
+      .catch(() => { /* placeholders stay */ })
+      .finally(() => { refreshingSubmissions.current = false; });
+  };
 
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
       setError(null);
+      setSubmissionsError(null);
       try {
         const id = Number(problemId);
         const prob = await getProblemById(id);
@@ -214,14 +272,10 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
         const isBankView = problemIdProp == null;
         if (!isBankView || (prob.canModify ?? false)) {
           try {
-            if (source === 'contest') {
-              const subs = await problemsService.getSubmissions(id, contestId);
-              setSubmissions(subs.map(contestToSubmission));
-            } else {
-              setSubmissions(await getSubmissions(id));
-            }
-          } catch {
+            setSubmissions(await loadSubmissions(id));
+          } catch (err: unknown) {
             setSubmissions([]);
+            setSubmissionsError(getApiErrorMessage(err, t('integrationProblem.grading.loadError')));
           }
         } else {
           setSubmissions([]);
@@ -233,7 +287,7 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
       }
     };
     fetchData();
-  }, [problemId, problemIdProp, source, contestId, t]);
+  }, [problemId, problemIdProp, loadSubmissions, t]);
 
   if (loading) {
     return (
@@ -246,7 +300,12 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
 
   const difficulty = difficultyIdToLabel(problem.difficulty);
   const canViewSubmissions = problemIdProp != null || (problem.canModify ?? false);
+  // Grading opens when the contest has ended and never for a cancelled contest
+  // (the backend enforces both; the status comes from the backend too).
+  const contestCancelled = contestStatus === ContestStatus.Cancelled;
+  const contestNotEnded = contestStatus === ContestStatus.Upcoming || contestStatus === ContestStatus.Running;
   const canGrade = source === 'contest';
+  const gradingLocked = contestCancelled || contestNotEnded;
 
   const handleGrade = async (submissionId: number, score: number, feedback: string) => {
     await problemsService.gradeSubmission(submissionId, { score, feedback });
@@ -272,8 +331,23 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
             <Typography variant="h4" sx={{ fontWeight: 800, color: neutral[800], mb: 1 }}>
               {problem.title}
             </Typography>
-            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
               <Chip label={problem.topic} size="small" sx={{ bgcolor: neutral[100], color: neutral[600], fontWeight: 600 }} />
+              {problem.isProtected && (
+                <Chip
+                  icon={<Lock size={12} />}
+                  label={t('integrationProblem.protected.badge')}
+                  size="small"
+                  sx={{ fontWeight: 600, bgcolor: statusTone.warning.bg, color: statusTone.warning.fg }}
+                />
+              )}
+              {(problem.versionNumber ?? 1) > 1 && (
+                <Chip
+                  label={t('integrationProblem.protected.version', { n: problem.versionNumber })}
+                  size="small"
+                  sx={{ fontWeight: 600, bgcolor: neutral[100], color: neutral[700] }}
+                />
+              )}
               <Chip
                 label={problem.isPublished ? t('problem.details.published') : t('problem.details.draft')}
                 size="small"
@@ -303,7 +377,12 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
 
         {problem.photoUrl && (
           <Box sx={{ mt: 3, mb: 2, borderRadius: '12px', overflow: 'hidden', border: `1px solid ${neutral[200]}` }}>
-            <img src={resolveMediaUrl(problem.photoUrl) ?? undefined} alt={problem.title} style={{ width: '100%', height: 'auto', display: 'block' }} />
+            <MediaImage
+              src={problem.photoUrl}
+              alt={problem.title}
+              onExpired={refreshProblem}
+              sx={{ width: '100%', height: 'auto', display: 'block' }}
+            />
           </Box>
         )}
       </Paper>
@@ -315,7 +394,18 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
             {t('problem.details.submissionsTitle', { count: submissions.length })}
           </Typography>
 
-          {submissions.length === 0 ? (
+          {canGrade && gradingLocked && (
+            <Alert severity="info" sx={{ mb: 3, borderRadius: '12px' }}>
+              {contestCancelled ? t('integrationProblem.grading.cancelledNotice') : t('errors.CONTEST_NOT_ENDED')}
+            </Alert>
+          )}
+          {submissionsError && (
+            <Alert severity="error" sx={{ mb: 3, borderRadius: '12px' }}>
+              {submissionsError}
+            </Alert>
+          )}
+
+          {submissionsError ? null : submissions.length === 0 ? (
             <Paper
               elevation={0}
               sx={{ p: 6, borderRadius: '16px', border: `1px dashed ${neutral[200]}`, textAlign: 'center', color: neutral[500] }}
@@ -326,7 +416,14 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
           ) : (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
               {submissions.map((sub) => (
-                <SubmissionCard key={sub.id} submission={sub} canGrade={canGrade} onGrade={handleGrade} />
+                <SubmissionCard
+                  key={sub.id}
+                  submission={sub}
+                  canGrade={canGrade}
+                  gradingLocked={gradingLocked}
+                  onGrade={handleGrade}
+                  onImageExpired={refreshSubmissions}
+                />
               ))}
             </Box>
           )}

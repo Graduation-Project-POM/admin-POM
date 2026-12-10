@@ -64,8 +64,16 @@ const StudentDashboardPage: React.FC = () => {
       .catch(() => setContestAlerts([]));
   }, []);
 
+  // GET /Student/me counters. "—" when unknown; rank null = not ranked.
+  const stats = data?.stats ?? null;
+  const bankSolved = stats?.bankSolved ?? null;
+  // Share of the problem bank solved (bank solutions only; contest problems
+  // are not part of the bank total).
   const solveRate =
-    data && data.totalProblems > 0 ? Math.round((data.problemsSolved / data.totalProblems) * 100) : 0;
+    data && bankSolved != null && data.totalProblems > 0
+      ? Math.min(100, Math.round((bankSolved / data.totalProblems) * 100))
+      : 0;
+  const dash = t("integrationContest.notAvailable");
 
   const recentGrades = (data?.submissions ?? [])
     .filter((s) => s.grade != null)
@@ -93,7 +101,25 @@ const StudentDashboardPage: React.FC = () => {
             <Typography variant="h4" sx={{ fontWeight: 800 }}>
               {t("student.dashboard.greeting", { name: (userName ?? "").split(" ")[0] })}
             </Typography>
-            <Chip label={t("student.dashboard.roleBadge")} icon={<Star size={14} />} sx={{ mt: 1, bgcolor: "rgba(255,255,255,0.2)", color: neutral[0], fontWeight: 700, borderRadius: "40px" }} />
+            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mt: 1 }}>
+              <Chip label={t("student.dashboard.roleBadge")} icon={<Star size={14} />} sx={{ bgcolor: "rgba(255,255,255,0.2)", color: neutral[0], fontWeight: 700, borderRadius: "40px" }} />
+              {stats && (
+                <>
+                  <Chip
+                    label={t("student.dashboard.stats.totalPoints", { points: stats.totalPoints ?? dash })}
+                    sx={{ bgcolor: "rgba(255,255,255,0.2)", color: neutral[0], fontWeight: 700, borderRadius: "40px" }}
+                  />
+                  <Chip
+                    label={
+                      stats.rank != null
+                        ? t("student.dashboard.stats.rank", { rank: stats.rank })
+                        : t("integrationContest.notRanked")
+                    }
+                    sx={{ bgcolor: "rgba(255,255,255,0.2)", color: neutral[0], fontWeight: 700, borderRadius: "40px" }}
+                  />
+                </>
+              )}
+            </Box>
           </Box>
         </Box>
       </Box>
@@ -109,10 +135,15 @@ const StudentDashboardPage: React.FC = () => {
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <StatCard
             title={t("student.dashboard.stats.problemsSolved")}
-            value={data?.problemsSolved ?? 0}
+            value={stats?.totalSolved ?? dash}
             icon={Target}
             tone="brand"
-            subtitle={t("student.dashboard.stats.solveRate", { rate: solveRate, total: data?.totalProblems ?? 0 })}
+            subtitle={t("student.dashboard.stats.solvedBreakdown", {
+              bank: bankSolved ?? dash,
+              contest: stats?.contestSolved ?? dash,
+              rate: solveRate,
+              total: data?.totalProblems ?? 0,
+            })}
             footer={
               <LinearProgress
                 variant="determinate"
@@ -139,8 +170,12 @@ const StudentDashboardPage: React.FC = () => {
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <StatCard
             title={t("student.dashboard.stats.averageGrade")}
-            // No graded work yet (or not loaded): "—", never a made-up 0%. A real 0 shows "0%".
-            value={data?.averageGrade == null ? "—" : `${data.averageGrade}%`}
+            // "—" until a contest submission is graded; 0% only for a real zero.
+            value={data?.averageGrade == null
+              ? "—"
+              : data.averageGrade === 0 && data.gradedPoints > 0
+                ? "<0.1%"
+                : `${Number.isInteger(data.averageGrade) ? data.averageGrade : data.averageGrade.toFixed(1)}%`}
             icon={Star}
             tone="warning"
             subtitle={t("student.dashboard.stats.gradedCount", { count: data?.gradedCount ?? 0 })}

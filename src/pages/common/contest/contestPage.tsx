@@ -14,11 +14,12 @@ import { contestService } from "../../../services/contestService";
 import type {
   Contest,
   CreateContestInput,
+  UpdateContestInput,
 } from "../../../types/contest";
 import { problemsService } from "../../../services/problemsService";
 import type { ProblemSubmission } from "../../../services/problemsService";
 import { getApiErrorMessage, toDisplayError, DisplayError } from "../../../utils/apiError";
-import { getContestStatus, getContestStatusNumber } from "../../../utils/contestStatus";
+import { resolveContestStatus, getContestStatusNumber } from "../../../utils/contestStatus";
 import { DIFFICULTY_FROM_LABEL, DIFFICULTY_LABEL } from "../../../types/problem";
 
 import {
@@ -61,7 +62,7 @@ interface Problem {
 const toContestData = (c: Contest): ContestData => ({
   id: String(c.id),
   title: c.title,
-  status: getContestStatus(c.startAt, c.endAt),
+  status: resolveContestStatus(c.status, c.startAt, c.endAt),
   difficulty: DIFFICULTY_LABEL[c.difficulty] ?? "Medium",
   participants: c.studentCount,
   problemsCount: c.problemCount,
@@ -114,7 +115,7 @@ const AcceptanceRateDisplay: React.FC<{ rate: number }> = ({ rate }) => (
 export const ContestsPage: React.FC = () => {
   const { t } = useTranslation();
 
-  const { contests: apiContests, loading, error, create, update, remove } =
+  const { contests: apiContests, loading, error, create, update, remove, reload } =
     useContests();
   const [actionError, setActionError] = useState<string | null>(null);
   const contests = apiContests.map(toContestData);
@@ -193,6 +194,8 @@ export const ContestsPage: React.FC = () => {
   const [selectedContestEnded, setSelectedContestEnded] = useState(false);
   // Problems can be edited but not removed while the contest is running.
   const [selectedContestRunning, setSelectedContestRunning] = useState(false);
+  // A cancelled contest is read-only: no problem changes and no grading.
+  const [selectedContestCancelled, setSelectedContestCancelled] = useState(false);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -280,6 +283,8 @@ export const ContestsPage: React.FC = () => {
     title: string;
     message: string;
     onConfirm: () => void;
+    confirmLabel?: string;
+    cancelLabel?: string;
   }>({
     open: false,
     title: "",
@@ -308,19 +313,12 @@ export const ContestsPage: React.FC = () => {
     }
   };
 
-  const handleUpdateContest = async (updatedContest: ContestData) => {
+  // Only the fields that changed are sent (see EditContest), so a running
+  // contest never receives a locked field.
+  const handleUpdateContest = async (updatedContest: ContestData, changes: UpdateContestInput) => {
     setActionError(null);
     try {
-      const startAt = toIso(updatedContest.startDate);
-      const endAt = toIso(updatedContest.endDate);
-      await update(Number(updatedContest.id), {
-        title: updatedContest.title,
-        status: getContestStatusNumber(startAt, endAt),
-        difficulty: DIFFICULTY_FROM_LABEL[updatedContest.difficulty] ?? 2,
-        startAt,
-        endAt,
-        groupId: updatedContest.groupId || undefined,
-      });
+      await update(Number(updatedContest.id), changes);
     } catch (err) {
       throw toDisplayError(err, t("contest.errors.updateFailed", "Failed to update contest"));
     }
@@ -341,10 +339,33 @@ export const ContestsPage: React.FC = () => {
     });
   };
 
+  // Cancelling is permanent, so it is always confirmed first.
+  const handleCancelContest = (contest: ContestData) => {
+    setConfirmConfig({
+      open: true,
+      title: t("contest.cancel.title"),
+      message: t("contest.cancel.message", { title: contest.title }),
+      confirmLabel: t("contest.cancel.confirm"),
+      cancelLabel: t("contest.cancel.keep"),
+      onConfirm: async () => {
+        try {
+          await contestService.cancel(Number(contest.id));
+        } catch (err) {
+          throw toDisplayError(err, t("contest.cancel.failed"));
+        }
+        await reload();
+      },
+    });
+  };
+
   const handleAddProblem = async (form: ProblemFormValues) => {
     if (selectedContestId === null) return;
     if (selectedContestEnded) {
       throw new DisplayError(t("common.contestEnded", "This contest has ended. Its problems can no longer be changed."));
+    }
+    // Checked before the problem is created, so no stray problem is left behind.
+    if (selectedContestRunning || selectedContestCancelled) {
+      throw new DisplayError(t("contest.problems.addLocked"));
     }
     try {
       const newId = await problemsService.create({
@@ -625,16 +646,17 @@ export const ContestsPage: React.FC = () => {
             data={problems}
             columns={problemColumns}
             onEdit={
-              selectedContestEnded
+              selectedContestEnded || selectedContestCancelled
                 ? undefined
                 : (row) => {
                     void handleOpenEditProblem(row);
                   }
             }
             canEditRow={(row) => row.canModify}
-            onSingleDelete={selectedContestEnded || selectedContestRunning ? undefined : handleDeleteProblem}
-            onDelete={selectedContestEnded || selectedContestRunning ? undefined : handleBulkDeleteProblems}
-            onAdd={selectedContestEnded ? undefined : () => setIsAddProblemOpen(true)}
+            onSingleDelete={selectedContestEnded || selectedContestRunning || selectedContestCancelled ? undefined : handleDeleteProblem}
+            onDelete={selectedContestEnded || selectedContestRunning || selectedContestCancelled ? undefined : handleBulkDeleteProblems}
+            // Problems can't be added once the contest has started or was cancelled.
+            onAdd={selectedContestEnded || selectedContestRunning || selectedContestCancelled ? undefined : () => setIsAddProblemOpen(true)}
             addButtonLabel={t("contest.problems.addButton")}
             searchPlaceholder={t("contest.problems.searchPlaceholder")}
           />
@@ -665,6 +687,8 @@ export const ContestsPage: React.FC = () => {
           onConfirm={confirmConfig.onConfirm}
           title={confirmConfig.title}
           message={confirmConfig.message}
+          confirmLabel={confirmConfig.confirmLabel}
+          cancelLabel={confirmConfig.cancelLabel}
         />
 
         <StudentProgressModal
@@ -687,7 +711,10 @@ export const ContestsPage: React.FC = () => {
           saving={gradingSaving}
           onSaveMark={handleGradeSubmission}
           // Nobody (Admin included) grades before the contest ends; also enforced by the backend.
+          // A cancelled contest is never graded.
           gradingLocked={!selectedContestEnded}
+          gradingLockedTitle={selectedContestCancelled ? t("contest.cancelled.gradingTitle") : undefined}
+          gradingLockedMessage={selectedContestCancelled ? t("contest.cancelled.gradingMessage") : undefined}
         />
 
         <ProblemDetailModal
@@ -774,9 +801,11 @@ export const ContestsPage: React.FC = () => {
                 setSelectedContestTitle(contest.title);
                 setSelectedContestEnded(contest.status === "Ended");
                 setSelectedContestRunning(contest.status === "Ongoing");
+                setSelectedContestCancelled(contest.status === "Cancelled");
                 void loadContestProblems(contest.id);
               }}
               onDelete={() => handleDeleteContest(contest.id)}
+              onCancel={() => handleCancelContest(contest)}
             />
           ))}
         </ContestsGrid>
@@ -813,6 +842,8 @@ export const ContestsPage: React.FC = () => {
         onConfirm={confirmConfig.onConfirm}
         title={confirmConfig.title}
         message={confirmConfig.message}
+        confirmLabel={confirmConfig.confirmLabel}
+        cancelLabel={confirmConfig.cancelLabel}
       />
     </StyledContainer>
   );

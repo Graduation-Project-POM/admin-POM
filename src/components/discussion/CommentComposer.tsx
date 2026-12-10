@@ -4,7 +4,7 @@ import { getApiErrorMessage } from '../../utils/apiError';
 import { ImagePlus, Send, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../ui/button/Button';
-import { resolveMediaUrl } from '../../utils/media';
+import { resolveMediaUrl, checkImageFile, IMAGE_ACCEPT } from '../../utils/media';
 import { problemsService } from '../../services/problemsService';
 import { neutral } from '../../theme';
 
@@ -43,6 +43,15 @@ export const CommentComposer = ({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
+    const fileProblem = checkImageFile(file);
+    if (fileProblem) {
+      setError(
+        fileProblem === 'size'
+          ? t('student.groupDetails.imageTooLarge', 'The image must be 5 MB or smaller.')
+          : t('student.groupDetails.imageTypeInvalid', 'Unsupported image type. Use PNG, JPG, GIF or WEBP.'),
+      );
+      return;
+    }
     setError(null);
     setUploading(true);
     try {
@@ -102,7 +111,7 @@ export const CommentComposer = ({
       <input
         type="file"
         ref={fileInputRef}
-        accept="image/*"
+        accept={IMAGE_ACCEPT}
         onChange={handlePick}
         style={{ display: 'none' }}
       />

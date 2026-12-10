@@ -8,12 +8,19 @@ import { Button } from "../../../components/ui/button/Button";
 import { groupService } from "../../../services/groupService";
 import type { ContestData } from "../../../types";
 import type { Group } from "../../../types/group";
+import type { UpdateContestInput } from "../../../types/contest";
+import { DIFFICULTY_FROM_LABEL } from "../../../types/problem";
+import { isoToLocalInput, localInputToIso } from "../../../utils/datetime";
 
 interface EditContestProps {
   open: boolean;
   onClose: () => void;
   contest: ContestData | null;
-  onSave: (contest: ContestData) => void | Promise<unknown>;
+  /**
+   * `changes` holds only the fields that really changed (UTC ISO times), so
+   * an unchanged field is never re-sent. Empty when nothing changed.
+   */
+  onSave: (contest: ContestData, changes: UpdateContestInput) => void | Promise<unknown>;
   // When set (e.g. editing from a group's page) the group can't be changed here.
   fixedGroupId?: number;
 }
@@ -31,24 +38,36 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // While a contest is running only its title and a later end time may change
+  // (backend: ContestService.UpdateContest); the other fields are locked.
+  const isRunning = contest?.status === "Ongoing";
+  const initialStart = isoToLocalInput(contest?.startDate);
+  const initialEnd = isoToLocalInput(contest?.endDate);
+  const endChanged = formData.endDate !== initialEnd;
+
   // Shown as soon as both dates are filled in, not after pressing save.
   const dateError =
     formData.startDate &&
     formData.endDate &&
     new Date(formData.endDate).getTime() <= new Date(formData.startDate).getTime()
       ? t("common.endBeforeStart", "End date must be after the start date.")
-      : null;
+      : isRunning &&
+          endChanged &&
+          contest &&
+          new Date(formData.endDate).getTime() < new Date(contest.endDate).getTime()
+        ? t("contest.edit.runningEndEarlier")
+        : null;
 
   // Refill from the contest every time the form opens, so changes that were
   // cancelled last time don't show up again when the same contest is reopened.
+  // The API sends UTC; the inputs show local time.
   useEffect(() => {
     if (!open || !contest) return;
-    const toLocal = (v: string) => (v ? v.slice(0, 16) : "");
     setFormData({
       title: contest.title,
       difficulty: contest.difficulty,
-      startDate: toLocal(contest.startDate),
-      endDate: toLocal(contest.endDate),
+      startDate: isoToLocalInput(contest.startDate),
+      endDate: isoToLocalInput(contest.endDate),
     });
     setGroupId(contest.groupId ?? "");
     setError(null);
@@ -75,14 +94,40 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!contest || dateError) return;
+    // Unchanged times keep the stored value exactly (seconds included).
+    const startIso =
+      formData.startDate === initialStart ? contest.startDate : localInputToIso(formData.startDate);
+    const endIso = endChanged ? localInputToIso(formData.endDate) : contest.endDate;
+    if (!startIso || !endIso) return;
     setError(null);
     setSubmitting(true);
+    const nextGroupId = fixedGroupId ?? (groupId === "" ? undefined : groupId);
+
+    const changes: UpdateContestInput = {};
+    if (formData.title !== contest.title) changes.title = formData.title;
+    if (endChanged) changes.endAt = endIso;
+    if (!isRunning) {
+      if (formData.difficulty !== contest.difficulty)
+        changes.difficulty = DIFFICULTY_FROM_LABEL[formData.difficulty] ?? 2;
+      if (startIso !== contest.startDate) changes.startAt = startIso;
+      // A contest edited from its group's page stays in that group.
+      if (fixedGroupId == null && nextGroupId != null && nextGroupId !== contest.groupId)
+        changes.groupId = nextGroupId;
+    }
+
     try {
-      await onSave({
-        ...contest,
-        ...formData,
-        groupId: fixedGroupId ?? (groupId === "" ? undefined : groupId),
-      });
+      if (Object.keys(changes).length > 0) {
+        await onSave(
+          {
+            ...contest,
+            ...formData,
+            startDate: startIso,
+            endDate: endIso,
+            groupId: nextGroupId,
+          },
+          changes,
+        );
+      }
       onClose();
     } catch (err) {
       setError(getApiErrorMessage(err, t("contest.errors.updateFailed", "Failed to update contest")));
@@ -99,6 +144,11 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
       maxWidth="sm"
     >
       <form onSubmit={handleSubmit}>
+        {isRunning && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            {t("contest.edit.runningNotice")}
+          </Alert>
+        )}
         {error && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
             {error}
@@ -121,6 +171,7 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
               value={groupId === "" ? "" : String(groupId)}
               onChange={(e) => setGroupId(Number(e.target.value))}
               required
+              disabled={isRunning}
             >
               {groups.length === 0 ? (
                 <MenuItem disabled value="">
@@ -143,6 +194,7 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
             value={formData.difficulty}
             onChange={handleChange}
             required
+            disabled={isRunning}
           >
             <MenuItem value="Easy">{t("contest.difficulty.easy")}</MenuItem>
             <MenuItem value="Medium">{t("contest.difficulty.medium")}</MenuItem>
@@ -157,6 +209,7 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
               value={formData.startDate}
               onChange={handleChange}
               required
+              disabled={isRunning}
             />
             <FormField
               label={t("contest.fields.endDateTime")}

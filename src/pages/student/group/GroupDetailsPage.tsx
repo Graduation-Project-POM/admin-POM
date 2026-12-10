@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '@mui/material';
 import { groupService } from '../../../services/groupService';
@@ -6,7 +6,7 @@ import { contestService } from '../../../services/contestService';
 import { problemsService } from '../../../services/problemsService';
 import { getApiErrorMessage } from '../../../utils/apiError';
 import { resolveMediaUrl, checkImageFile, IMAGE_ACCEPT } from '../../../utils/media';
-import { getGroupContestStatus } from '../../../utils/contestStatus';
+import { resolveContestStatus } from '../../../utils/contestStatus';
 import { DIFFICULTY_LABEL } from '../../../types/problem';
 import type { ProblemExample } from '../../../services/problemService';
 import { ProblemConstraintsExamples } from '../../../components/problem/ProblemConstraintsExamples';
@@ -74,6 +74,10 @@ function TabPanel(props: { children?: React.ReactNode; index: number; value: num
 interface GroupDetailsPageProps {
   group: GroupData;
   onBack: () => void;
+  // Opens straight on this contest's problems (e.g. from /student/contests).
+  initialContest?: ContestData;
+  // Opened from /student/contests: Back returns there instead of to the group page.
+  contestOnly?: boolean;
 }
 
 interface StudentContestProblem {
@@ -96,22 +100,22 @@ interface StudentContestProblem {
   feedback: string;
 }
 
-export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBack }) => {
+export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBack, initialContest, contestOnly = false }) => {
   const { t } = useTranslation();
   const [tabValue, setTabValue] = useState(0);
   const [studentSearchQuery, setStudentSearchQuery] = useState('');
   const [contestSearchQuery, setContestSearchQuery] = useState('');
   const navigate = useNavigate();
 
-  const [viewingProblems, setViewingProblems] = useState(false);
-  const [selectedContest, setSelectedContest] = useState<ContestData | null>(null);
+  const [viewingProblems, setViewingProblems] = useState(initialContest != null);
+  const [selectedContest, setSelectedContest] = useState<ContestData | null>(initialContest ?? null);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
 
   const [contestProblems, setContestProblems] = useState<StudentContestProblem[]>([]);
   const [, setProblemsLoading] = useState(false);
   const [problemsError, setProblemsError] = useState<string | null>(null);
 
-  const loadContestProblems = async (contestId: string) => {
+  const loadContestProblems = useCallback(async (contestId: string) => {
     setProblemsLoading(true);
     setProblemsError(null);
     setContestProblems([]);
@@ -133,7 +137,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
           examples: Array.isArray(p.examples) ? p.examples : null,
           grade: p.score ?? 0,
           graded: p.score != null,
-          maxGrade: 100,
+          // The problem's own maximum in this contest.
+          maxGrade: Number(p.points ?? 0) || 0,
           feedback: p.feedback ?? '',
         })),
       );
@@ -142,7 +147,11 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
     } finally {
       setProblemsLoading(false);
     }
-  };
+  }, [t]);
+
+  useEffect(() => {
+    if (initialContest) void Promise.resolve(initialContest.id).then(loadContestProblems);
+  }, [initialContest, loadContestProblems]);
 
   const [contests, setContests] = useState<ContestData[]>([]);
   const [contestsLoading, setContestsLoading] = useState(true);
@@ -196,7 +205,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
           return {
             id: String(x.contestId),
             title: x.title,
-            status: getGroupContestStatus(x.status, x.startAt, x.endAt),
+            // The backend's status (Cancelled overrides the dates).
+            status: resolveContestStatus(x.status, x.startAt, x.endAt),
             difficulty: 'Medium',
             participants: x.participantCount ?? 0,
             problemsCount: 0,
@@ -205,35 +215,33 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
           };
         });
         setContests(base);
+        // GET /Contest/{id} is staff-only, so a student derives the difficulty
+        // from the problems they can see.
         base.forEach((c) => {
-          Promise.all([
-            contestService.getById(Number(c.id)).catch(() => null),
-            contestService.getMyProblems(Number(c.id)).catch(() => [] as Record<string, any>[]),
-          ]).then(([info, problems]) => {
-            if (cancelled) return;
-            // The contest's own difficulty (set by its trainer); fall back to the
-            // average of its problems only if it couldn't be loaded.
-            const difficulty = info?.difficulty && DIFFICULTY_LABEL[info.difficulty]
-              ? DIFFICULTY_LABEL[info.difficulty]
-              : problems.length
-              ? DIFFICULTY_LABEL[
-              Math.round(
-                problems.reduce((sum, p) => sum + (Number(p.difficulty) || 2), 0) / problems.length,
-              )
-              ] ?? 'Medium'
-              : 'Medium';
-            setContests((prev) =>
-              prev.map((p) =>
-                p.id === c.id
-                  ? {
-                    ...p,
-                    problemsCount: info?.problemCount ?? problems.length,
-                    difficulty,
-                  }
-                  : p,
-              ),
-            );
-          });
+          contestService
+            .getMyProblems(Number(c.id))
+            .catch(() => [] as Record<string, any>[])
+            .then((problems) => {
+              if (cancelled) return;
+              const difficulty = problems.length
+                ? DIFFICULTY_LABEL[
+                Math.round(
+                  problems.reduce((sum, p) => sum + (Number(p.difficulty) || 2), 0) / problems.length,
+                )
+                ] ?? 'Medium'
+                : 'Medium';
+              setContests((prev) =>
+                prev.map((p) =>
+                  p.id === c.id
+                    ? {
+                      ...p,
+                      problemsCount: problems.length,
+                      difficulty,
+                    }
+                    : p,
+                ),
+              );
+            });
         });
       })
       .catch((err) => {
@@ -351,6 +359,9 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
     setSubmitModalOpen(true);
   };
 
+  // Grade as a percentage of the problem's maximum (its points in the contest).
+  const gradePercent = (grade: number, max: number) => (max > 0 ? Math.round((grade / max) * 100) : grade);
+
   const getGradeColor = (grade: number) => {
     if (grade >= 90) return statusTone.success.solid;
     if (grade >= 70) return statusTone.warning.solid;
@@ -360,8 +371,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
   if (viewingProblems && selectedContest?.status === 'Ongoing') {
     return (
       <StyledContainer>
-        <Button variantType="outline" startIcon={<ArrowLeft size={18} />} onClick={() => setViewingProblems(false)} sx={{ mb: 3 }}>
-          {t('student.groupDetails.backToGroup')}
+        <Button variantType="outline" startIcon={<ArrowLeft size={18} />} onClick={contestOnly ? onBack : () => setViewingProblems(false)} sx={{ mb: 3 }}>
+          {contestOnly ? t('student.contests.backToContests') : t('student.groupDetails.backToGroup')}
         </Button>
         <Paper elevation={0} sx={{ p: 3, borderRadius: '16px', border: `1px solid ${neutral[200]}`, mb: 4, bgcolor: neutral[50] }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
@@ -759,15 +770,19 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
     );
   }
 
-  if (viewingProblems && selectedContest?.status === 'Ended') {
-    const totalGrade = contestProblems.reduce((sum, p) => sum + (p.grade || 0), 0);
-    const maxTotalGrade = contestProblems.reduce((sum, p) => sum + (p.maxGrade || 0), 0);
-    const averageGrade = maxTotalGrade > 0 ? Math.round((totalGrade / maxTotalGrade) * 100) : 0;
+  // Ended and cancelled contests: read-only results (never a submit button).
+  const selectedCancelled = selectedContest?.status === 'Cancelled';
+  if (viewingProblems && (selectedContest?.status === 'Ended' || selectedCancelled)) {
+    // Only graded problems count: an ungraded solution is not a grade of 0.
+    const gradedProblems = contestProblems.filter((p) => p.graded);
+    const totalGrade = gradedProblems.reduce((sum, p) => sum + (p.grade || 0), 0);
+    const maxTotalGrade = gradedProblems.reduce((sum, p) => sum + (p.maxGrade || 0), 0);
+    const averageGrade = maxTotalGrade > 0 ? Math.round((totalGrade / maxTotalGrade) * 100) : null;
 
     return (
       <StyledContainer>
-        <Button variantType="outline" startIcon={<ArrowLeft size={18} />} onClick={() => setViewingProblems(false)} sx={{ mb: 3 }}>
-          {t('student.groupDetails.backToGroup')}
+        <Button variantType="outline" startIcon={<ArrowLeft size={18} />} onClick={contestOnly ? onBack : () => setViewingProblems(false)} sx={{ mb: 3 }}>
+          {contestOnly ? t('student.contests.backToContests') : t('student.groupDetails.backToGroup')}
         </Button>
         <Paper elevation={0} sx={{ p: 3, borderRadius: '16px', border: `1px solid ${neutral[200]}`, mb: 4, bgcolor: neutral[50] }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
@@ -776,7 +791,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
                 📊 {t('student.groupDetails.resultsTitle', { title: selectedContest.title })}
               </Typography>
               <Typography variant="body2" sx={{ color: neutral[500], mt: 0.5 }}>
-                {t('student.groupDetails.endedDescription')}
+                {selectedCancelled ? t('contest.cancelled.studentNotice') : t('student.groupDetails.endedDescription')}
               </Typography>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
@@ -788,8 +803,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
                 {t('contest.view.viewLeaderboard')}
               </Button>
               <Box sx={{ textAlign: 'center', p: 2, bgcolor: neutral[0], borderRadius: '12px', border: `1px solid ${neutral[200]}` }}>
-                <Typography sx={{ fontWeight: 800, color: getGradeColor(averageGrade), fontSize: '28px', lineHeight: 1 }}>
-                  {averageGrade}%
+                <Typography sx={{ fontWeight: 800, color: averageGrade == null ? neutral[400] : getGradeColor(averageGrade), fontSize: '28px', lineHeight: 1 }}>
+                  {averageGrade == null ? '—' : `${averageGrade}%`}
                 </Typography>
                 <Typography variant="body2" sx={{ color: neutral[400], fontWeight: 600, fontSize: '11px', textTransform: 'uppercase' }}>
                   {t('student.groupDetails.averageGrade')}
@@ -838,15 +853,19 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
             {
               id: 'grade',
               label: t('student.groupDetails.columns.grade'),
-              render: (row) => (
+              render: (row) => !row.graded ? (
+                <Typography variant="body2" sx={{ color: neutral[500], fontWeight: 600 }}>
+                  {t('student.groupDetails.notGraded')}
+                </Typography>
+              ) : (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Typography sx={{ fontWeight: 800, color: getGradeColor(row.grade), fontSize: '16px' }}>
+                  <Typography sx={{ fontWeight: 800, color: getGradeColor(gradePercent(row.grade, row.maxGrade)), fontSize: '16px' }}>
                     {row.grade}
                   </Typography>
                   <Typography variant="body2" sx={{ color: neutral[400], fontSize: '12px' }}>
                     / {row.maxGrade}
                   </Typography>
-                  {row.grade >= 90 && <Star size={14} color={statusTone.success.solid} fill={statusTone.success.solid} />}
+                  {gradePercent(row.grade, row.maxGrade) >= 90 && <Star size={14} color={statusTone.success.solid} fill={statusTone.success.solid} />}
                 </Box>
               )
             },
@@ -1014,14 +1033,20 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
                   {t('student.groupDetails.yourGrade')}
                 </Typography>
               </Box>
-              <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
-                <Typography sx={{ fontWeight: 800, color: getGradeColor(feedbackProblem?.grade || 0), fontSize: '36px', lineHeight: 1 }}>
-                  {feedbackProblem?.grade}
+              {feedbackProblem?.graded ? (
+                <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
+                  <Typography sx={{ fontWeight: 800, color: getGradeColor(gradePercent(feedbackProblem.grade || 0, feedbackProblem.maxGrade || 0)), fontSize: '36px', lineHeight: 1 }}>
+                    {feedbackProblem.grade}
+                  </Typography>
+                  <Typography sx={{ color: neutral[400], fontSize: '18px', fontWeight: 600 }}>
+                    / {feedbackProblem.maxGrade}
+                  </Typography>
+                </Box>
+              ) : (
+                <Typography sx={{ fontWeight: 700, color: neutral[500], fontSize: '18px' }}>
+                  {t('student.groupDetails.notGraded')}
                 </Typography>
-                <Typography sx={{ color: neutral[400], fontSize: '18px', fontWeight: 600 }}>
-                  / {feedbackProblem?.maxGrade}
-                </Typography>
-              </Box>
+              )}
             </Box>
 
             <Box sx={{ mb: 3 }}>

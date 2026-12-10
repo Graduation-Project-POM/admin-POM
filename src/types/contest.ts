@@ -18,7 +18,10 @@ export interface Contest {
   id: number;
   title: string;
   description: string;
+  // Derived by the backend from the dates; Cancelled overrides them.
   status: ContestStatus;
+  // When the contest was cancelled (UTC ISO), or null.
+  cancelledAt?: string | null;
   // 1 = Easy, 2 = Medium, 3 = Hard (same values as problem difficulty).
   difficulty: number;
   startAt: string; 
@@ -53,4 +56,6 @@ export interface ContestLeaderboardEntry {
   studentId: number;
   studentName: string;
   score: number;
+  // True when the contest was cancelled: a read-only historical result.
+  contestCancelled?: boolean;
 }

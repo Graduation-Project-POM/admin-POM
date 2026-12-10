@@ -1,8 +1,19 @@
 import { API_URL } from "../services/authService";
+
+// Uploads return a storage key (what the API stores) plus a short-lived link
+// for previewing it. Forms keep the key; this map lets them preview it.
+const uploadPreviews = new Map<string, string>();
+
+export function rememberUploadPreview(fileKey: string, url: string): void {
+  uploadPreviews.set(fileKey, url);
+}
+
 export function resolveMediaUrl(
   url: string | null | undefined,
 ): string | null {
   if (!url) return null;
+  const preview = uploadPreviews.get(url);
+  if (preview) url = preview;
   if (/^(https?:|data:)/i.test(url)) return url;
   return `${API_URL}${url.startsWith("/") ? "" : "/"}${url}`;
 }

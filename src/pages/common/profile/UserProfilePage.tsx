@@ -147,9 +147,22 @@ export const UserProfile: React.FC<{ type: ProfileType; id?: number }> = ({ type
             <DetailRow icon={<School size={18} />} label={t("profile.view.school", "School")} value={student.schoolName} />
             <DetailRow icon={<MapPin size={18} />} label={t("profile.view.city", "City")} value={student.city} />
             <DetailRow icon={<IdCard size={18} />} label={t("profile.view.nationalId", "National ID")} value={student.nationalId} />
-            <DetailRow icon={<Target size={18} />} label={t("profile.view.problemsSolved", "Problems solved")} value={student.problemSolved} />
-            <DetailRow icon={<Award size={18} />} label={t("profile.view.totalPoints", "Total points")} value={student.totalPoints} />
-            <DetailRow icon={<Target size={18} />} label={t("profile.view.rank", "Rank")} value={`#${student.rank}`} />
+            {/* Statistics are null when this viewer may not see them ("—"); rank null = not ranked. */}
+            <DetailRow icon={<Target size={18} />} label={t("profile.view.problemsSolved", "Problems solved")} value={student.totalSolved ?? t("integrationContest.notAvailable")} />
+            <DetailRow icon={<Target size={18} />} label={t("integrationContest.bankSolved")} value={student.bankSolved ?? t("integrationContest.notAvailable")} />
+            <DetailRow icon={<Target size={18} />} label={t("integrationContest.contestSolved")} value={student.contestSolved ?? t("integrationContest.notAvailable")} />
+            <DetailRow icon={<Award size={18} />} label={t("profile.view.totalPoints", "Total points")} value={student.totalPoints ?? t("integrationContest.notAvailable")} />
+            <DetailRow
+              icon={<Target size={18} />}
+              label={t("profile.view.rank", "Rank")}
+              value={
+                student.rank != null
+                  ? `#${student.rank}`
+                  : student.totalPoints == null
+                    ? t("integrationContest.notAvailable")
+                    : t("integrationContest.notRanked")
+              }
+            />
             <DetailRow icon={<Calendar size={18} />} label={t("profile.view.joinYear", "Join year")} value={student.joinYear} />
           </>
         )}

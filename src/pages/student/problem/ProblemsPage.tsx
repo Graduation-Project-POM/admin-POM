@@ -111,7 +111,8 @@ const FilterChipsStack = styled(Stack)({
   gap: '8px',
 });
 
-const StyledChip = styled(Chip)<{ active?: boolean }>(({ active }) => ({
+// `active` only styles the chip; keep it off the DOM element (React warned about it).
+const StyledChip = styled(Chip, { shouldForwardProp: (prop) => prop !== 'active' })<{ active?: boolean }>(({ active }) => ({
   borderRadius: '10px',
   fontWeight: active ? 700 : 500,
   fontSize: '13px',
@@ -258,7 +259,7 @@ export const ProblemBank: React.FC = () => {
           {row.difficulty === 'Easy' && <Zap size={12} />}
           {row.difficulty === 'Medium' && <Target size={12} />}
           {row.difficulty === 'Hard' && <Flame size={12} />}
-          {row.difficulty}
+          {t(`problem.difficulty.${row.difficulty}`, row.difficulty)}
         </DifficultyBadge>
       ),
     },
@@ -269,16 +270,28 @@ export const ProblemBank: React.FC = () => {
         // Practice allows multiple attempts, so the Solve action is always
         // available; a subtle marker shows when the student has submitted before.
         const submitted = gradeByProblem.has(row.raw.id);
+        // Paused while a contest the student takes part in uses this problem.
+        const restricted = row.raw.bankRestricted === true;
         return (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
             <Button
               variantType="default"
               size="small"
+              disabled={restricted}
+              title={restricted ? t('errors.RESTRICTED_DURING_CONTEST') : undefined}
               onClick={() => setModalProblem(row.raw)}
               sx={{ py: 0.5, px: 2, fontSize: '12px', '&:hover': { color: 'white', backgroundColor: brand[500] } }}
             >
               {submitted ? t('student.problems.solveAgain') : t('student.problems.solve')}
             </Button>
+            {restricted && (
+              <Chip
+                label={t('integrationProblem.bank.restrictedChip')}
+                size="small"
+                title={t('errors.RESTRICTED_DURING_CONTEST')}
+                sx={{ bgcolor: statusTone.warning.bg, color: statusTone.warning.fg, fontWeight: 700, fontSize: '11px', borderRadius: '8px' }}
+              />
+            )}
             {submitted && (
               <Chip
                 label={t('student.problems.submitted')}
@@ -359,7 +372,7 @@ export const ProblemBank: React.FC = () => {
               <FilterChipsStack>
                 <StyledChip label={t('common.all')} onClick={() => setSelectedDifficulty('All')} active={selectedDifficulty === 'All'} size="small" />
                 {DIFFICULTIES.map((d) => (
-                  <StyledChip key={d} label={d} onClick={() => setSelectedDifficulty(d)} active={selectedDifficulty === d} size="small" />
+                  <StyledChip key={d} label={t(`problem.difficulty.${d}`, d)} onClick={() => setSelectedDifficulty(d)} active={selectedDifficulty === d} size="small" />
                 ))}
               </FilterChipsStack>
             </FilterGroup>

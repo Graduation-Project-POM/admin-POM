@@ -13,7 +13,8 @@ import {
   Alert,
 } from "@mui/material";
 import { Edit, Save } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
+import { Link as RouterLink } from "react-router-dom";
 import { useAuth } from "../../../services/AuthContext";
 import { StudentAcademicInfo } from "./StudentAcademicInfo";
 import { getMyStudentProfile, type MyStudentProfile } from "../../../services/studentService";
@@ -105,9 +106,7 @@ const ProfilePage: React.FC = () => {
     if (!username) e.displayName = t("profile.validation.usernameRequired");
     else if (username.length < 4) e.displayName = t("profile.validation.usernameShort");
 
-    const email = profile.email.trim();
-    if (!email) e.email = t("profile.validation.emailRequired");
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) e.email = t("profile.validation.emailInvalid");
+    // The e-mail address is read-only here (changed from Account Settings).
 
     const phone = profile.phone.trim();
     if (phone && !/^[+0-9][0-9\s\-()]{6,}$/.test(phone)) e.phone = t("profile.validation.phoneInvalid");
@@ -136,7 +135,8 @@ const ProfilePage: React.FC = () => {
         firstName,
         middleName: loadedUser.middleName ?? "",
         lastName,
-        email: profile.email.trim(),
+        // Read-only here: always send the stored address back unchanged.
+        email: loadedUser.email,
         userName: profile.displayName.trim(),
         phoneNumber: profile.phone.trim() || undefined,
         gender: loadedUser.gender ?? undefined,
@@ -241,17 +241,25 @@ const ProfilePage: React.FC = () => {
                       {isStudent && studentStats && (
                         <>
                           <Chip
-                            label={`${t("profile.student.totalPointsLabel", "Total Points")}: ${studentStats.totalPoints}`}
+                            label={`${t("profile.student.totalPointsLabel", "Total Points")}: ${studentStats.totalPoints ?? t("integrationContest.notAvailable")}`}
                             size="small"
                             sx={{ bgcolor: "#fef2f2", color: brand[500], fontWeight: 700, fontSize: "0.7rem", borderRadius: "30px" }}
                           />
                           <Chip
-                            label={`${t("profile.student.rankLabel", "Rank")}: #${studentStats.rank}`}
+                            label={
+                              studentStats.rank != null
+                                ? `${t("profile.student.rankLabel", "Rank")}: #${studentStats.rank}`
+                                : t("integrationContest.notRanked")
+                            }
                             size="small"
                             sx={{ bgcolor: statusTone.warning.bg, color: statusTone.warning.fg, fontWeight: 700, fontSize: "0.7rem", borderRadius: "30px" }}
                           />
                           <Chip
-                            label={t("profile.student.solved", { count: studentStats.problemSolved })}
+                            label={t("integrationContest.solvedBreakdown", {
+                              total: studentStats.totalSolved ?? studentStats.problemSolved ?? 0,
+                              bank: studentStats.bankSolved ?? 0,
+                              contest: studentStats.contestSolved ?? 0,
+                            })}
                             size="small"
                             sx={{ bgcolor: neutral[100], color: neutral[600], fontWeight: 600, fontSize: "0.7rem", borderRadius: "30px" }}
                           />
@@ -370,10 +378,14 @@ const ProfilePage: React.FC = () => {
                     label={t("profile.fields.emailAddress")}
                     type="email"
                     value={profile.email}
-                    onChange={handleChange("email")}
-                    disabled={!isEditing}
-                    error={!!errors.email}
-                    helperText={errors.email}
+                    disabled
+                    slotProps={{ htmlInput: { dir: "ltr" } }}
+                    helperText={
+                      <Trans
+                        i18nKey="profile.emailReadOnlyHint"
+                        components={{ settingsLink: <RouterLink to="/settings" style={{ color: brand[500], fontWeight: 600 }} /> }}
+                      />
+                    }
                     variant="outlined"
                     size="small"
                     sx={fieldSx}

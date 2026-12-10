@@ -89,7 +89,8 @@ const FilterLabel = styled(Typography)({
 });
 const FilterChipsStack = styled(Stack)({ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: '8px' });
 
-const StyledChip = styled(Chip)<{ active?: boolean }>(({ active }) => ({
+// `active` only styles the chip; keep it off the DOM element (React warned about it).
+const StyledChip = styled(Chip, { shouldForwardProp: (prop) => prop !== 'active' })<{ active?: boolean }>(({ active }) => ({
   borderRadius: '10px',
   fontWeight: active ? 700 : 500,
   fontSize: '13px',

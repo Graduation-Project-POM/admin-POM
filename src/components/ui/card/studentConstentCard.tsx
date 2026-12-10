@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import type { ContestData } from '../../../types';
 import { Button } from '../button/Button';
 import { formatDateTime } from '../../../utils/datetime';
+import { contestStatusKey } from '../../../utils/contestStatus';
 import { cardSurface, neutral, statusTone } from '../../../theme';
 
 const CardWrapper = styled(Box)({
@@ -60,7 +61,8 @@ const getDifficultyColor = (difficulty: string) => {
 
 interface ContestCardProps {
   contest: ContestData;
-  onViewProblems: () => void;
+  // Without it the card shows no way in (e.g. the contest's group is not reachable).
+  onViewProblems?: () => void;
 }
 
 export const ContestCard: React.FC<ContestCardProps> = ({ contest, onViewProblems }) => {
@@ -78,7 +80,7 @@ export const ContestCard: React.FC<ContestCardProps> = ({ contest, onViewProblem
             <Box sx={{ display: 'flex', gap: 1 }}>
               <StatusChip status={contest.status}>
                 <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'currentColor' }} />
-                {contest.status}
+                {t(contestStatusKey(contest.status), contest.status)}
               </StatusChip>
               <Chip
                 label={contest.difficulty}
@@ -136,7 +138,7 @@ export const ContestCard: React.FC<ContestCardProps> = ({ contest, onViewProblem
       <Box>
         <Divider sx={{ mb: 2, borderStyle: 'dashed' }} />
         <Box sx={{ display: 'flex', gap: 1.5 }}>
-          {contest.status === 'Ongoing' ? (
+          {!onViewProblems && contest.status !== 'Upcoming' ? null : contest.status === 'Ongoing' ? (
             <Button
               variantType="default"
               size="small"
@@ -146,7 +148,7 @@ export const ContestCard: React.FC<ContestCardProps> = ({ contest, onViewProblem
             >
               {t('ui.studentContestCard.solveProblems')}
             </Button>
-          ) : contest.status === 'Ended' ? (
+          ) : contest.status === 'Ended' || contest.status === 'Cancelled' ? (
             <Button
               variantType="outline"
               size="small"

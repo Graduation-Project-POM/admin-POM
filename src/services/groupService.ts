@@ -13,9 +13,18 @@ const BASE = "/Group";
 
 export const groupService = {
   
-  getAll: async (): Promise<Group[]> => {
-    const { data } = await api.get<Group[]>(BASE);
+  // Archived groups are left out unless includeArchived is set.
+  getAll: async (includeArchived = false): Promise<Group[]> => {
+    const { data } = await api.get<Group[]>(
+      BASE,
+      includeArchived ? { params: { includeArchived: true } } : undefined,
+    );
     return data;
+  },
+
+  // POST /Group/{id}/archive — closes the group and keeps everything in it.
+  archive: async (id: number): Promise<void> => {
+    await api.post(`${BASE}/${id}/archive`);
   },
 
   getMyGroups: async (): Promise<Group[]> => {
@@ -58,6 +67,13 @@ export const groupService = {
 
   getContests: async (id: number): Promise<GroupContest[]> => {
     const { data } = await api.get<GroupContest[]>(`${BASE}/${id}/contests`);
+    return data;
+  },
+
+  // GET /Group/student/{studentId}/contests — every contest of the student's
+  // groups (archived groups included), with its status.
+  getContestsForStudent: async (studentId: number): Promise<GroupContest[]> => {
+    const { data } = await api.get<GroupContest[]>(`${BASE}/student/${studentId}/contests`);
     return data;
   },
 

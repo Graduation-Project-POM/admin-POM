@@ -10,35 +10,10 @@ import {
   containerStyles, paperStyles, titleStyles, subtitleStyles,
   formStyles, textFieldStyles, buttonStyles, linkStyles,
 } from "../authStyle";
-import { isAxiosError } from "axios";
-import type { TFunction } from "i18next";
 import { signupUser } from "../../../services/authService";
 import { RoleId } from "../../../services/userService";
+import { getApiErrorMessage } from "../../../utils/apiError";
 import { LanguageToggle } from "../../common/LanguageToggle";
-
-interface ApiErrorBody {
-  code?: string;
-  message?: string;
-  errors?: Record<string, string[]>;
-}
-
-function getApiErrorMessage(err: unknown, t: TFunction, fallback: string): string {
-  const data = (isAxiosError(err) ? err.response?.data : undefined) as
-    | ApiErrorBody
-    | undefined;
-  if (!data) return fallback;
-
-  if (data.code && data.code !== "ERROR" && data.code !== "SERVER_ERROR") {
-    return t(`errors.${data.code}`, { defaultValue: data.message || fallback });
-  }
-
-  if (data.errors) {
-    const first = Object.values(data.errors)[0];
-    if (Array.isArray(first) && first.length) return first[0] as string;
-  }
-  if (typeof data.message === "string") return data.message;
-  return fallback;
-}
 
 export default function Signup() {
   const { t } = useTranslation();
@@ -103,10 +78,11 @@ export default function Signup() {
         roleID: RoleId.Student,
       });
 
-      setSuccess(t("signup.accountCreated", { defaultValue: "Account created! Your request was sent to the admin for approval. You can log in once it is approved." }));
-      setTimeout(() => navigate("/credentials/login"), 3000);
+      // The same neutral answer whether or not these details were already used:
+      // the next step is always the confirmation link sent by e-mail.
+      setSuccess(t("signup.accountCreated"));
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t, t("signup.signupFailed")));
+      setError(getApiErrorMessage(err, t("signup.signupFailed")));
     }
   };
 
@@ -131,7 +107,14 @@ export default function Signup() {
 
           {success && (
             <Alert severity="success" sx={{ width: "100%", mb: 2 }}>
-              {success}
+              {success}{" "}
+              <Link
+                component="button" type="button" variant="body2"
+                onClick={() => navigate("/credentials/resend-verification")}
+                sx={linkStyles}
+              >
+                {t("resendVerification.sendLinkButton")}
+              </Link>
             </Alert>
           )}
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Avatar, Box, Chip, Paper, Stack, Typography } from '@mui/material';
 import { Eye, EyeOff, Layers, Trash2, Trophy, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { resolveMediaUrl } from '../../../utils/media';
+import { MediaImage } from '../../../components/common/MediaImage';
 import { Button } from '../../../components/ui/button/Button';
 import { getApiErrorMessage, toDisplayError } from '../../../utils/apiError';
 import { ConfirmationModal } from '../../../components/common/modal/ConfirmationModal';
@@ -10,7 +10,6 @@ import {
   deleteBankSubmission,
   deleteContestSubmission,
   setBankSubmissionVisibility,
-  setContestSubmissionVisibility,
   type Submission,
 } from '../../../services/problemService';
 import { brand, neutral, statusTone } from '../../../theme';
@@ -22,14 +21,18 @@ interface Props {
   submission: Submission;
   source: 'bank' | 'contest';
   onChanged?: () => void;
+  /** Called when the solution image fails to load (its link expired); the owner re-fetches. */
+  onMediaExpired?: () => void;
 }
 
-export const CommunitySubmissionCard = ({ submission, source, onChanged }: Props) => {
+export const CommunitySubmissionCard = ({ submission, source, onChanged, onMediaExpired }: Props) => {
   const { t } = useTranslation();
   const isContest = source === 'contest';
   const hasPoints = isContest && submission.grade != null;
   const isPending = isContest && submission.grade == null;
-  const isDraft = submission.isPublished === false;
+  // OD-13: publishing / keeping as a draft applies to Problem Bank solutions only.
+  const hasVisibility = source === 'bank';
+  const isDraft = hasVisibility && submission.isPublished === false;
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,8 +43,7 @@ export const CommunitySubmissionCard = ({ submission, source, onChanged }: Props
     setBusy(true);
     try {
       const next = !isDraft ? false : true; 
-      if (source === 'bank') await setBankSubmissionVisibility(submission.id, next);
-      else await setContestSubmissionVisibility(submission.id, next);
+      await setBankSubmissionVisibility(submission.id, next);
       onChanged?.();
     } catch (err) {
       setError(getApiErrorMessage(err, t('student.problemDetails.visibilityError')));
@@ -113,18 +115,20 @@ export const CommunitySubmissionCard = ({ submission, source, onChanged }: Props
                 sx={{ bgcolor: statusTone.warning.bg, color: statusTone.warning.fg, fontWeight: 700, fontSize: '10px', height: 22 }}
               />
             )}
-            <Chip
-              icon={isDraft ? <EyeOff size={11} /> : <Eye size={11} />}
-              label={isDraft ? t('student.problemDetails.draftBadge') : t('student.problemDetails.publishedBadge')}
-              size="small"
-              sx={{
-                bgcolor: isDraft ? neutral[100] : statusTone.success.bg,
-                color: isDraft ? neutral[600] : statusTone.success.fg,
-                fontWeight: 700,
-                fontSize: '10px',
-                height: 22,
-              }}
-            />
+            {hasVisibility && (
+              <Chip
+                icon={isDraft ? <EyeOff size={11} /> : <Eye size={11} />}
+                label={isDraft ? t('student.problemDetails.draftBadge') : t('student.problemDetails.publishedBadge')}
+                size="small"
+                sx={{
+                  bgcolor: isDraft ? neutral[100] : statusTone.success.bg,
+                  color: isDraft ? neutral[600] : statusTone.success.fg,
+                  fontWeight: 700,
+                  fontSize: '10px',
+                  height: 22,
+                }}
+              />
+            )}
             {hasPoints && (
               <Chip
                 label={t('student.problemDetails.points', { score: submission.grade })}
@@ -146,18 +150,20 @@ export const CommunitySubmissionCard = ({ submission, source, onChanged }: Props
 
           {submission.isMine && (
             <Stack direction="row" spacing={1} sx={{ mt: 2, flexWrap: 'wrap', gap: 1 }}>
-              <Button
-                variantType="outline"
-                size="small"
-                startIcon={isDraft ? <Eye size={14} /> : <EyeOff size={14} />}
-                onClick={() => void onPublishToggle()}
-                disabled={busy}
-                sx={{ fontSize: '12px' }}
-              >
-                {isDraft
-                  ? t('student.problemDetails.publishAction')
-                  : t('student.problemDetails.saveAsDraftAction')}
-              </Button>
+              {hasVisibility && (
+                <Button
+                  variantType="outline"
+                  size="small"
+                  startIcon={isDraft ? <Eye size={14} /> : <EyeOff size={14} />}
+                  onClick={() => void onPublishToggle()}
+                  disabled={busy}
+                  sx={{ fontSize: '12px' }}
+                >
+                  {isDraft
+                    ? t('student.problemDetails.publishAction')
+                    : t('student.problemDetails.saveAsDraftAction')}
+                </Button>
+              )}
               {/* A graded contest solution is final (the backend rejects deleting it too). */}
               {!hasPoints && (
                 <Button
@@ -191,13 +197,13 @@ export const CommunitySubmissionCard = ({ submission, source, onChanged }: Props
           )}
           {submission.photoUrl && (
             <Box sx={{ mt: submission.solutionText ? 2 : 0, textAlign: 'center' }}>
-              <a href={resolveMediaUrl(submission.photoUrl) ?? undefined} target="_blank" rel="noopener noreferrer">
-                <img
-                  src={resolveMediaUrl(submission.photoUrl) ?? undefined}
-                  alt="solution"
-                  style={{ maxWidth: '100%', maxHeight: '480px', borderRadius: '8px', display: 'inline-block' }}
-                />
-              </a>
+              <MediaImage
+                src={submission.photoUrl}
+                alt={t('student.problems.submit.imageAlt')}
+                onExpired={onMediaExpired}
+                openFullSize
+                sx={{ maxWidth: '100%', maxHeight: '480px', borderRadius: '8px', display: 'inline-block' }}
+              />
             </Box>
           )}
         </Box>

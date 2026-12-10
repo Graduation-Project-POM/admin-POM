@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Avatar, Typography, Box, Stack } from "@mui/material";
+import { Avatar, Typography, Box, Stack, Alert } from "@mui/material";
 import { CheckCircle, XCircle, Eye, Clock } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -13,10 +13,18 @@ import {
   UserCell,
 } from "./ApprovalStyle";
 import { ConfirmationModal } from "../../../components/common/modal/ConfirmationModal";
+import { ModalWrapper } from "../../../components/common/modal/ModalWrapper";
+import { Button } from "../../../components/ui/button/Button";
 import { SharedTable } from "../../../components/ui/table/tables";
 import { useTranslation } from "react-i18next";
-import { approvalService, type ApprovalRequest } from "../../../services/userService";
-import { getApiErrorMessage, toDisplayError } from "../../../utils/apiError";
+import {
+  approvalService,
+  deactivateUser,
+  getUserById,
+  type ApprovalRequest,
+  type BackendUser,
+} from "../../../services/userService";
+import { DisplayError, getApiErrorCode, getApiErrorMessage, toDisplayError } from "../../../utils/apiError";
 import { brand, neutral } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 import { notifyApprovalsChanged } from "../../../hooks/usePendingApprovals";
@@ -40,6 +48,15 @@ interface ApprovalHistoryRow {
   status: string;
 }
 
+/** An account the last delete/reject run could not remove, with the translated reason. */
+interface RemoveFailure {
+  userId: number;
+  name: string;
+  message: string;
+  // Set for 409 ACCOUNT_HAS_HISTORY on an active account: deactivation is offered instead.
+  deactivatable?: BackendUser;
+}
+
 const initials = (name: string) => name.split(" ").map((n) => n[0]).join("");
 const profilePath = (r: ApprovalRequest) => `/profile/${r.role.toLowerCase()}/${r.profileId}`;
 
@@ -52,6 +69,9 @@ export const AdminApprovalsPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState>({ open: false, type: null });
+  const [removeReport, setRemoveReport] = useState<{ total: number; failures: RemoveFailure[] } | null>(null);
+  const [deactivateTarget, setDeactivateTarget] = useState<RemoveFailure | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -76,14 +96,49 @@ export const AdminApprovalsPage = () => {
       ? t("admin.approvals.trainerApplication", "Trainer registration")
       : t("admin.approvals.studentApplication", "Student registration");
 
+  // Removes accounts one at a time (not in parallel), continuing past failures.
+  const removeAccounts = async (userIds: number[]): Promise<RemoveFailure[]> => {
+    const failures: RemoveFailure[] = [];
+    for (const userId of userIds) {
+      try {
+        await approvalService.remove(userId);
+      } catch (err) {
+        const request = requests.find((r) => r.userId === userId);
+        const failure: RemoveFailure = {
+          userId,
+          name: request?.name || request?.email || String(userId),
+          message: getApiErrorMessage(err, t("admin.approvals.actionFailed", "Action failed")),
+        };
+        if (getApiErrorCode(err) === "ACCOUNT_HAS_HISTORY") {
+          // The approvals list has no account status; read it to offer deactivation.
+          const user = await getUserById(userId).catch(() => undefined);
+          if (user?.isActive) failure.deactivatable = user;
+        }
+        failures.push(failure);
+      }
+    }
+    return failures;
+  };
+
   const runConfirmedAction = async () => {
     const { type, request, ids } = confirm;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      if (type === "approve" && request) await approvalService.accept(request);
-      else if ((type === "reject" || type === "delete") && request) await approvalService.remove(request.userId);
-      else if (type === "bulk_delete" && ids) await Promise.all(ids.map((id) => approvalService.remove(id)));
+      if (type === "approve" && request) {
+        await approvalService.accept(request);
+      } else {
+        const userIds =
+          (type === "reject" || type === "delete") && request ? [request.userId]
+          : type === "bulk_delete" && ids ? ids
+          : [];
+        const failures = await removeAccounts(userIds);
+        if (userIds.length === 1 && failures.length === 1 && !failures[0].deactivatable) {
+          throw new DisplayError(failures[0].message);
+        }
+        if (failures.length > 0) setRemoveReport({ total: userIds.length, failures });
+      }
       notifyApprovalsChanged();
       load();
     } catch (err) {
@@ -91,6 +146,20 @@ export const AdminApprovalsPage = () => {
     } finally {
       setBusy(false);
     }
+  };
+
+  const runDeactivate = async () => {
+    if (!deactivateTarget?.deactivatable) return;
+    await deactivateUser(deactivateTarget.deactivatable);
+    const done = deactivateTarget;
+    setRemoveReport((prev) => {
+      if (!prev) return prev;
+      const failures = prev.failures.filter((f) => f.userId !== done.userId);
+      return failures.length ? { ...prev, failures } : null;
+    });
+    setNotice(t("admin.users.deactivate.done", { name: done.name }));
+    notifyApprovalsChanged();
+    load();
   };
 
   const historyRows: ApprovalHistoryRow[] = accepted.map((r) => ({
@@ -114,7 +183,7 @@ export const AdminApprovalsPage = () => {
           </Avatar>
           <Box>
             <Typography sx={{ fontWeight: 600, fontSize: "14px", color: neutral[800] }}>{row.name}</Typography>
-            <Typography sx={{ fontSize: "12px", color: neutral[400] }}>{row.email}</Typography>
+            <Typography sx={{ fontSize: "12px", color: neutral[400] }}><bdi dir="ltr">{row.email}</bdi></Typography>
           </Box>
         </UserCell>
       ),
@@ -158,6 +227,11 @@ export const AdminApprovalsPage = () => {
       {error && (
         <ErrorState message={error} onClose={() => setError(null)} />
       )}
+      {notice && (
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice(null)}>
+          {notice}
+        </Alert>
+      )}
 
       <Typography sx={{ fontSize: "16px", fontWeight: 700, color: neutral[800], mb: "16px", display: "flex", alignItems: "center", gap: "8px" }}>
         <Clock size={20} color={brand[500]} />
@@ -180,8 +254,21 @@ export const AdminApprovalsPage = () => {
                       <Typography sx={{ fontSize: "18px", fontWeight: 700, color: neutral[800] }}>{request.name}</Typography>
                       <Typography sx={{ fontSize: "13px", color: neutral[400], mt: "2px", fontWeight: 600 }}>
                         {registrationLabel(request.role)}
-                        {request.email ? ` · ${request.email}` : ""}
+                        {request.email ? (
+                          <>
+                            {" · "}
+                            <bdi dir="ltr">{request.email}</bdi>
+                          </>
+                        ) : null}
                       </Typography>
+                      {!request.canBeApproved && (
+                        <StatusChip
+                          label={t("admin.approvals.emailNotConfirmed")}
+                          status="Pending"
+                          size="small"
+                          sx={{ mt: 1 }}
+                        />
+                      )}
                     </Box>
                   </Box>
 
@@ -189,7 +276,7 @@ export const AdminApprovalsPage = () => {
                     <ActionButton variant="outlined" startIcon={<Eye size={16} />} onClick={() => navigate(profilePath(request))}>
                       {t("admin.approvals.actions.view")}
                     </ActionButton>
-                    <ActionButton variant="contained" startIcon={<CheckCircle size={16} />} disabled={busy} onClick={() => setConfirm({ open: true, type: "approve", request })}>
+                    <ActionButton variant="contained" startIcon={<CheckCircle size={16} />} disabled={busy || !request.canBeApproved} onClick={() => setConfirm({ open: true, type: "approve", request })}>
                       {t("admin.approvals.actions.approve")}
                     </ActionButton>
                     <ActionButton variant="outlined" color="error" startIcon={<XCircle size={16} />} disabled={busy} onClick={() => setConfirm({ open: true, type: "reject", request })}>
@@ -253,6 +340,49 @@ export const AdminApprovalsPage = () => {
               : t("admin.approvals.confirm.deleteLabel")
         }
         isDanger={confirm.type !== "approve"}
+      />
+
+      <ModalWrapper
+        open={!!removeReport}
+        onClose={() => setRemoveReport(null)}
+        title={t("admin.users.deleteReport.title")}
+        maxWidth="sm"
+      >
+        {removeReport && (
+          <Box>
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {t("admin.users.deleteReport.summary", {
+                failed: removeReport.failures.length,
+                total: removeReport.total,
+              })}
+            </Alert>
+            <Stack spacing={1.5}>
+              {removeReport.failures.map((f) => (
+                <Box key={f.userId} sx={{ p: 1.5, border: `1px solid ${neutral[200]}`, borderRadius: "8px" }}>
+                  <Typography sx={{ fontWeight: 600, color: neutral[800] }}>{f.name}</Typography>
+                  <Typography sx={{ fontSize: "13px", color: neutral[600], mt: 0.5 }}>{f.message}</Typography>
+                  {f.deactivatable && (
+                    <Button variantType="outline" type="button" sx={{ mt: 1 }} onClick={() => setDeactivateTarget(f)}>
+                      {t("admin.users.deactivate.instead")}
+                    </Button>
+                  )}
+                </Box>
+              ))}
+            </Stack>
+            <Button variantType="default" type="button" sx={{ mt: 3 }} onClick={() => setRemoveReport(null)}>
+              {t("admin.users.deleteReport.close")}
+            </Button>
+          </Box>
+        )}
+      </ModalWrapper>
+
+      <ConfirmationModal
+        open={!!deactivateTarget}
+        onClose={() => setDeactivateTarget(null)}
+        onConfirm={runDeactivate}
+        title={t("admin.users.deactivate.title")}
+        message={t("admin.users.deactivate.message", { name: deactivateTarget?.name ?? "" })}
+        confirmLabel={t("admin.users.deactivate.confirm")}
       />
     </PageContainer>
   );

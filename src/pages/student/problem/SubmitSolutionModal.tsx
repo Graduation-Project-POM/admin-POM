@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Box, Typography, Alert, Chip, TextField, Paper, Divider } from '@mui/material';
+import { Box, Typography, Alert, Chip, TextField, Paper, Divider, FormControlLabel, Checkbox } from '@mui/material';
 import { FileText, Camera, Upload, X, Send } from 'lucide-react';
-import { isAxiosError } from 'axios';
 import { ModalWrapper } from '../../../components/common/modal/ModalWrapper';
 import { Button } from '../../../components/ui/button/Button';
-import { getApiErrorMessage } from '../../../utils/apiError';
+import { getApiErrorCode, getApiErrorMessage } from '../../../utils/apiError';
 import {
   submitSolution,
+  getBankSubmissionLimit,
   difficultyIdToLabel,
   type BackendProblem,
+  type BankSubmissionLimit,
 } from '../../../services/problemService';
 import { problemsService } from '../../../services/problemsService';
 import { resolveMediaUrl, checkImageFile, IMAGE_ACCEPT } from '../../../utils/media';
@@ -29,17 +30,43 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saveAsDraft, setSaveAsDraft] = useState(false);
+  // Attempts the student has left on this problem (null while unknown).
+  const [limitState, setLimit] = useState<BankSubmissionLimit | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // During a contest that uses this problem, Problem Bank work is paused.
+  const restricted = problem?.bankRestricted === true;
+  const problemId = problem?.id;
+  const limit = !restricted && limitState?.problemId === problemId ? limitState : null;
+
+  const loadLimit = (id: number) =>
+    getBankSubmissionLimit(id)
+      .then((l) => setLimit(l))
+      // Informational only: the server still enforces the limit on submit.
+      .catch(() => setLimit(null));
 
   useEffect(() => {
     if (open) {
       setSolutionText('');
       setSolutionImage(null);
       setError(null);
+      setSaveAsDraft(false);
     }
   }, [open, problem]);
 
+  useEffect(() => {
+    if (!open || problemId == null || restricted) return;
+    let ignore = false;
+    getBankSubmissionLimit(problemId)
+      .then((l) => { if (!ignore) setLimit(l); })
+      .catch(() => { if (!ignore) setLimit(null); });
+    return () => { ignore = true; };
+  }, [open, problemId, restricted]);
+
   if (!problem) return null;
+
+  const limitReached = limit != null && limit.remaining <= 0;
 
   const handleImageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -74,15 +101,15 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
       await submitSolution(problem.id, {
         solutionText: solutionText.trim() || undefined,
         photoFileKey: solutionImage || undefined,
+        saveAsDraft: saveAsDraft || undefined,
       });
       onSubmitted(problem.id);
       onClose();
     } catch (err: unknown) {
-      if (isAxiosError(err) && err.response?.status === 409) {
-        setError(t('student.problems.submit.alreadySubmitted'));
-      } else {
-        setError(getApiErrorMessage(err, t('student.problems.submit.error')));
-      }
+      // Backend codes (BANK_SUBMISSION_LIMIT_REACHED with used/limit,
+      // RESTRICTED_DURING_CONTEST, upload errors, ...) are translated here.
+      setError(getApiErrorMessage(err, t('student.problems.submit.error')));
+      if (getApiErrorCode(err) === 'BANK_SUBMISSION_LIMIT_REACHED') void loadLimit(problem.id);
     } finally {
       setSubmitting(false);
     }
@@ -122,6 +149,24 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
           {error}
         </Alert>
       )}
+
+      {restricted ? (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {t('errors.RESTRICTED_DURING_CONTEST')}
+        </Alert>
+      ) : limitReached ? (
+        !error && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {t('integrationProblem.bank.limitReached', { limit: limit.limit })}
+          </Alert>
+        )
+      ) : limit ? (
+        <Chip
+          label={t('integrationProblem.bank.attemptsLeft', { remaining: limit.remaining, limit: limit.limit })}
+          size="small"
+          sx={{ mb: 2, bgcolor: neutral[100], color: neutral[700], fontWeight: 600 }}
+        />
+      ) : null}
 
       {/* Text solution */}
       <Box sx={{ mb: 3 }}>
@@ -200,6 +245,22 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
         )}
       </Box>
 
+      <FormControlLabel
+        sx={{ mb: 2 }}
+        control={
+          <Checkbox
+            checked={saveAsDraft}
+            onChange={(e) => setSaveAsDraft(e.target.checked)}
+            sx={{ color: neutral[400], '&.Mui-checked': { color: brand[500] } }}
+          />
+        }
+        label={
+          <Typography variant="body2" sx={{ color: neutral[600], fontSize: '13px' }}>
+            {t('integrationProblem.bank.saveAsDraft')}
+          </Typography>
+        }
+      />
+
       <Divider sx={{ mb: 3 }} />
 
       {/* Actions */}
@@ -217,7 +278,7 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
             variantType="default"
             startIcon={<Send size={16} />}
             onClick={handleSubmit}
-            disabled={submitting || uploading || (!solutionText.trim() && !solutionImage)}
+            disabled={submitting || uploading || restricted || limitReached || (!solutionText.trim() && !solutionImage)}
           >
             {submitting || uploading ? t('common.loading') : t('student.problems.submit.submitButton')}
           </Button>

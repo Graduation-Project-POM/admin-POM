@@ -26,6 +26,8 @@ export interface GroupData {
   // Id of the group's assigned trainer (Trainer.Id); 0/undefined when none.
   trainerId?: number;
   createdDate: string;
+  // Archived groups are closed and read-only (everything in them is kept).
+  isArchived?: boolean;
 }
 
 export interface CourseData {
@@ -97,6 +99,15 @@ export interface Column<TRow extends TableRowBase = TableRowBase> {
   render?: (row: TRow) => React.ReactNode;
 }
 
+/** An extra entry in a row's actions menu, shown only where `show` allows it. */
+export interface TableRowAction<TRow extends TableRowBase = TableRowBase> {
+  key: string;
+  label: string;
+  icon?: React.ReactNode;
+  show?: (row: TRow) => boolean;
+  onClick: (row: TRow) => void;
+}
+
 export interface SharedTableProps<TRow extends TableRowBase = TableRowBase> {
   title?: string;
   data: TRow[];
@@ -110,6 +121,8 @@ export interface SharedTableProps<TRow extends TableRowBase = TableRowBase> {
   searchPlaceholder?: string;
   canEditRow?: (row: TRow) => boolean;
   canDeleteRow?: (row: TRow) => boolean;
+  /** Optional extra row actions, listed between Edit and Delete. */
+  rowActions?: TableRowAction<TRow>[];
 }
 
 

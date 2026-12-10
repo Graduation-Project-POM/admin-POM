@@ -58,6 +58,7 @@
       "createButton": "Create User",
       "columns": {
         "name": "Name",
+        "userName": "User name",
         "email": "Email",
         "role": "Role",
         "status": "Status",

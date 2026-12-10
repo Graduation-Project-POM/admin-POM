@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import { Box, Typography, Chip, Stack, Divider } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { ModalWrapper } from '../../../components/common/modal/ModalWrapper';
 import { Button } from '../../../components/ui/button/Button';
-import { resolveMediaUrl } from '../../../utils/media';
-import { difficultyIdToLabel, type BackendProblem } from '../../../services/problemService';
+import { MediaImage } from '../../../components/common/MediaImage';
+import { difficultyIdToLabel, getProblemById, type BackendProblem } from '../../../services/problemService';
 import { neutral, statusTone } from '../../../theme';
 
 interface ProblemViewModalProps {
@@ -24,7 +25,17 @@ const difficultyStyle = (label: string) => ({
  */
 export const ProblemViewModal = ({ open, onClose, problem }: ProblemViewModalProps) => {
   const { t } = useTranslation();
+  // A fresh image link, fetched when the one passed in has expired.
+  const [freshPhoto, setFreshPhoto] = useState<{ id: number; url: string | null } | null>(null);
   if (!problem) return null;
+
+  const photoUrl = freshPhoto?.id === problem.id ? freshPhoto.url : problem.photoUrl;
+  const refreshPhoto = () => {
+    const id = problem.id;
+    getProblemById(id)
+      .then((p) => setFreshPhoto({ id, url: p.photoUrl ?? null }))
+      .catch(() => { /* the placeholder stays */ });
+  };
 
   const difficulty = difficultyIdToLabel(problem.difficulty);
 
@@ -43,11 +54,11 @@ export const ProblemViewModal = ({ open, onClose, problem }: ProblemViewModalPro
           </Typography>
         </Box>
 
-        {problem.photoUrl && (
-          <Box
-            component="img"
-            src={resolveMediaUrl(problem.photoUrl) ?? undefined}
+        {photoUrl && (
+          <MediaImage
+            src={photoUrl}
             alt={problem.title}
+            onExpired={refreshPhoto}
             sx={{
               width: '100%',
               maxHeight: 360,
@@ -55,9 +66,6 @@ export const ProblemViewModal = ({ open, onClose, problem }: ProblemViewModalPro
               borderRadius: '12px',
               border: `1px solid ${neutral[200]}`,
               bgcolor: neutral[50],
-            }}
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = 'none';
             }}
           />
         )}

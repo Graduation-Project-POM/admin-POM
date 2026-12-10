@@ -7,7 +7,8 @@ import {
   FormControl,
 } from "@mui/material";
 import { styled } from "@mui/material/styles";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Lock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { createProblem, deleteProblem, difficultyIdToLabel, difficultyLabelToId, getProblems, updateProblem, type BackendProblem, type DifficultyLabel } from "../../../services/problemService";
@@ -16,7 +17,7 @@ import { ConfirmationModal } from "../../../components/common/modal/Confirmation
 import CreateProblem from "./Create";
 import EditProblem, { type ProblemEditValues } from "./Edit";
 import { SharedTable } from "../../../components/ui/table/tables";
-import { getApiErrorMessage, toDisplayError } from "../../../utils/apiError";
+import { DisplayError, getApiErrorMessage } from "../../../utils/apiError";
 import { brand, neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 import { PageHeader } from '../../../components/common/shell';
@@ -94,6 +95,8 @@ type Problem = {
   canModify: boolean;
   points: number;   
   solved: number;   
+  isProtected: boolean;
+  versionNumber: number;
 };
 
 const toTableRow = (p: BackendProblem): Problem => ({
@@ -106,6 +109,8 @@ const toTableRow = (p: BackendProblem): Problem => ({
   canModify: p.canModify ?? false,
   points: p.points,
   solved: p.solvedCount,
+  isProtected: p.isProtected ?? false,
+  versionNumber: p.versionNumber ?? 1,
 });
 
 export const ProblemsPage = () => {
@@ -188,13 +193,18 @@ export const ProblemsPage = () => {
     await loadProblems();
   };
 
+  // Every deletion is attempted; the list is reloaded whatever happened, and
+  // any failure is reported in the still-open confirmation dialog.
   const removeProblems = async (ids: string[]) => {
-    try {
-      await Promise.all(ids.map((id) => deleteProblem(Number(id))));
-      await loadProblems();
-    } catch (err: unknown) {
-      throw toDisplayError(err, t("problem.delete.error", "Failed to delete problem"));
-    }
+    const results = await Promise.allSettled(ids.map((id) => deleteProblem(Number(id))));
+    await loadProblems();
+    const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failures.length === 0) return;
+    const reason = getApiErrorMessage(failures[0].reason, t("problem.delete.error", "Failed to delete problem"));
+    if (ids.length === 1) throw new DisplayError(reason);
+    throw new DisplayError(
+      t("integrationProblem.delete.partialFailed", { failed: failures.length, total: ids.length, reason }),
+    );
   };
 
   // Submissions and discussion messages that deleting these problems would also remove.
@@ -236,6 +246,21 @@ export const ProblemsPage = () => {
     });
   };
 
+  // A new version created from the edit form is listed once the form closes.
+  const versionCreatedRef = useRef(false);
+  const editSource = useMemo(
+    () =>
+      selectedProblem && {
+        id: selectedProblem.id,
+        title: selectedProblem.title,
+        category: selectedProblem.topic,
+        description: selectedProblem.statement,
+        difficulty: difficultyIdToLabel(selectedProblem.difficulty),
+        isPublished: selectedProblem.isPublished,
+      },
+    [selectedProblem],
+  );
+
   const handleEditClick = (row: Problem) => {
     const raw = rawProblems.find((p) => String(p.id) === row.id);
     if (!raw) return;
@@ -248,6 +273,7 @@ export const ProblemsPage = () => {
       id: "title",
       label: t("problem.list.columns.title"),
       render: (row: Problem) => (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
         <Typography 
           onClick={() => navigate(`${location.pathname.replace(/\/$/, "")}/${row.id}`)}
           sx={{ 
@@ -259,15 +285,32 @@ export const ProblemsPage = () => {
         >
           {row.title}
         </Typography>
+          {row.isProtected && (
+            <Chip
+              icon={<Lock size={11} />}
+              label={t("integrationProblem.protected.badge")}
+              size="small"
+              sx={{ fontSize: "11px", height: "22px", fontWeight: 600, bgcolor: statusTone.warning.bg, color: statusTone.warning.fg }}
+            />
+          )}
+          {row.versionNumber > 1 && (
+            <Chip
+              label={t("integrationProblem.protected.version", { n: row.versionNumber })}
+              size="small"
+              sx={{ fontSize: "11px", height: "22px", fontWeight: 600, bgcolor: neutral[100], color: neutral[700] }}
+            />
+          )}
+        </Box>
       ),
     },
+
     { id: "category", label: t("problem.list.columns.category") },
     {
       id: "difficulty",
       label: t("problem.list.columns.difficulty"),
       render: (row: Problem) => (
         <DifficultyChip
-          label={row.difficulty}
+          label={t(`problem.difficulty.${row.difficulty}`, row.difficulty)}
           difficulty={row.difficulty}
         />
       ),
@@ -294,7 +337,7 @@ export const ProblemsPage = () => {
       label: t("problem.list.columns.status"),
       render: (row: Problem) => (
         <Chip
-          label={row.status}
+          label={t(`problem.status.${row.status}`, row.status)}
           sx={{
             fontSize: "11px",
             height: "22px",
@@ -358,22 +401,22 @@ export const ProblemsPage = () => {
         onSave={handleCreate}
       />
 
-      {selectedProblem && (
+      {editSource && (
         <EditProblem
           open={isEditModalOpen}
           onClose={() => {
             setIsEditModalOpen(false);
             setSelectedProblem(null);
+            if (versionCreatedRef.current) {
+              versionCreatedRef.current = false;
+              void loadProblems();
+            }
           }}
-          problem={{
-            id: selectedProblem.id,
-            title: selectedProblem.title,
-            category: selectedProblem.topic,
-            description: selectedProblem.statement,
-            difficulty: difficultyIdToLabel(selectedProblem.difficulty),
-            isPublished: selectedProblem.isPublished,
-          }}
+          problem={editSource}
           onSave={handleUpdate}
+          onVersionCreated={() => {
+            versionCreatedRef.current = true;
+          }}
         />
       )}
 

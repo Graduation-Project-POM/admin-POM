@@ -25,8 +25,8 @@
       }
     },
     "confirm": {
-      "deleteContestTitle": "حذف المسابقة",
-      "deleteContestMessage": "هل أنت متأكد أنك تريد حذف هذه المسابقة؟ سيتم فقدان جميع بيانات المسائل المرتبطة بهذه المسابقة.",
+      "deleteContestTitle": "أرشفة المسابقة",
+      "deleteContestMessage": "هل تريد أرشفة هذه المسابقة؟ ستُزال من جميع القوائم، مع الاحتفاظ بمسائلها وحلولها ودرجاتها ونتائجها. لا يمكن أرشفة مسابقة جارية، بل يجب إلغاؤها.",
       "removeProblemTitle": "إزالة المسألة",
       "removeProblemMessage": "هل أنت متأكد أنك تريد إزالة هذه المسألة من المسابقة؟",
       "removeProblemsTitle": "إزالة المسائل",
@@ -81,7 +81,7 @@
     "errors": {
       "addProblemFailed": "فشل إضافة المسألة إلى المسابقة",
       "createFailed": "فشل إنشاء المسابقة",
-      "deleteFailed": "فشل حذف المسابقة",
+      "deleteFailed": "فشلت أرشفة المسابقة",
       "gradeFailed": "فشل حفظ الدرجة",
       "loadProblemsFailed": "فشل تحميل مسائل المسابقة",
       "loadSubmissionsFailed": "فشل تحميل الحلول",

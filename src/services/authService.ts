@@ -14,16 +14,36 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-const clearSessionAndRedirect = () => {
+// Why the last session ended, shown once on the sign-in page (an error code
+// such as SESSION_REVOKED). Session storage: per tab, gone when it closes.
+export const AUTH_NOTICE_KEY = "authNotice";
+export const MUST_CHANGE_PASSWORD_KEY = "mustChangePassword";
+export const CHANGE_PASSWORD_PATH = "/credentials/change-password";
+
+export const clearStoredSession = () => {
   localStorage.removeItem("accessToken");
   localStorage.removeItem("refreshToken");
   localStorage.removeItem("role");
   localStorage.removeItem("userName");
   localStorage.removeItem("trainerId");
+  localStorage.removeItem(MUST_CHANGE_PASSWORD_KEY);
+};
+
+const clearSessionAndRedirect = (reason?: string) => {
+  clearStoredSession();
+  if (reason) sessionStorage.setItem(AUTH_NOTICE_KEY, reason);
   if (!window.location.pathname.startsWith("/credentials")) {
     window.location.href = "/credentials/login";
   }
 };
+
+const errorCode = (err: unknown): string | undefined => {
+  const code = axios.isAxiosError(err) ? (err.response?.data as { code?: unknown })?.code : undefined;
+  return typeof code === "string" ? code : undefined;
+};
+
+// Code of the last failed renewal, so the sign-in page can say why.
+let lastRefreshFailure: string | undefined;
 
 // Exchanges the refresh token for a new pair. Refresh tokens are single-use
 // (rotated on every refresh) and shared by all tabs via localStorage, so:
@@ -43,8 +63,10 @@ const doRefresh = async (expiredAccessToken: string): Promise<string | null> => 
     const { data } = await axios.post(`${API_URL}/Auth/refresh`, { refreshToken });
     localStorage.setItem("accessToken", data.accessToken);
     localStorage.setItem("refreshToken", data.refreshToken);
+    lastRefreshFailure = undefined;
     return data.accessToken as string;
-  } catch {
+  } catch (err) {
+    lastRefreshFailure = errorCode(err) ?? "SESSION_ENDED";
     return null;
   }
 };
@@ -90,11 +112,87 @@ api.interceptors.response.use(
     }
 
     if (status === 401 && !isAuthCall && localStorage.getItem("accessToken")) {
-      clearSessionAndRedirect();
+      const code = error?.response?.data?.code;
+      clearSessionAndRedirect(
+        code === "ACCOUNT_INACTIVE" ? code : lastRefreshFailure ?? (typeof code === "string" ? code : "SESSION_ENDED"),
+      );
+    }
+
+    // A password set by an administrator must be replaced before anything else works.
+    if (status === 403 && error?.response?.data?.code === "PASSWORD_CHANGE_REQUIRED") {
+      localStorage.setItem(MUST_CHANGE_PASSWORD_KEY, "1");
+      if (window.location.pathname !== CHANGE_PASSWORD_PATH) {
+        window.location.href = CHANGE_PASSWORD_PATH;
+      }
     }
     return Promise.reject(error);
   },
 );
+
+/**
+ * Ends the session on the server (best effort; the caller clears local state
+ * regardless). Uses the tokens captured before they were cleared. An expired
+ * access token is renewed once so the refresh token can still be revoked.
+ */
+export const logoutOnServer = async (accessToken: string | null, refreshToken: string | null) => {
+  if (!accessToken) return;
+  const call = (token: string) =>
+    axios.post(`${API_URL}/Auth/logout`, { refreshToken }, { headers: { Authorization: `Bearer ${token}` } });
+  try {
+    await call(accessToken);
+  } catch (err) {
+    if (!axios.isAxiosError(err) || err.response?.status !== 401 || !refreshToken) return;
+    try {
+      const { data } = await axios.post(`${API_URL}/Auth/refresh`, { refreshToken });
+      await axios.post(
+        `${API_URL}/Auth/logout`,
+        { refreshToken: data.refreshToken },
+        { headers: { Authorization: `Bearer ${data.accessToken}` } },
+      );
+    } catch {
+      // The session is already over on the server, or unreachable: nothing more to do.
+    }
+  }
+};
+
+export const logoutAllDevices = async () => {
+  const { data } = await api.post<{ message: string; sessionsEnded: number }>("/Auth/logout-all");
+  return data;
+};
+
+export interface SessionInfo {
+  id: string;
+  deviceLabel: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export const getSessions = async () => (await api.get<SessionInfo[]>("/Auth/sessions")).data;
+export const endSession = async (id: string) => {
+  await api.delete(`/Auth/sessions/${id}`);
+};
+
+// Links sent by e-mail carry a one-time token: /verify-email, /activate-account,
+// /reset-password and /confirm-email-change on this site.
+export const verifyEmail = async (token: string) =>
+  (await api.post<{ message: string }>("/Auth/verify-email", { token })).data;
+
+export const resendVerification = async (email: string) =>
+  (await api.post<{ message: string }>("/Auth/resend-verification", { email })).data;
+
+export const activateAccount = async (token: string, newPassword: string) =>
+  (await api.post<{ message: string }>("/Auth/activate", { token, newPassword })).data;
+
+export const confirmEmailChange = async (token: string) =>
+  (await api.post<{ message: string }>("/Auth/confirm-email-change", { token })).data;
+
+export const changeOwnPassword = async (currentPassword: string, newPassword: string) =>
+  (await api.put<{ message: string }>("/User/me/password", { currentPassword, newPassword })).data;
+
+export const requestOwnEmailChange = async (newEmail: string, currentPassword: string) =>
+  (await api.post<{ message: string }>("/User/me/email-change", { newEmail, currentPassword })).data;
 
 export const loginUser = async (userName: string, password: string) => {
   const response = await api.post("/Auth/auth", { userName, password });
@@ -127,11 +225,7 @@ export const requestPasswordReset = async (email: string) => {
 };
 
 // Sets a new password using the token from the emailed link.
-export const resetPassword = async (data: {
-  email: string;
-  token: string;
-  newPassword: string;
-}) => {
+export const resetPassword = async (data: { token: string; newPassword: string }) => {
   const response = await api.post("/Auth/reset-password", data);
   return response.data;
 };

@@ -12,10 +12,27 @@ export interface BackendUser {
   profileImageUrl?: string | null;
   bio?: string | null;
   isActive: boolean;
+  // The owner proved the e-mail address through a link.
+  emailVerified?: boolean;
+  // Legacy account from before verification existed; treated as verified.
+  emailVerificationExempt?: boolean;
+  // The password was set by an administrator and must be changed at the next sign-in.
+  mustChangePassword?: boolean;
   createdAt: string;
   lastUpdatedAt: string;
-  roleID: number;
+  // The user endpoints do not return a role id: the role shows as the nested
+  // trainer or student profile (neither for an administrator). Use roleIdOf().
+  basicTrainer?: unknown | null;
+  basicStudent?: unknown | null;
 }
+
+/** Role of a user as returned by /User: trainer or student profile present, otherwise administrator. */
+export const roleIdOf = (u: Pick<BackendUser, "basicTrainer" | "basicStudent">): number =>
+  u.basicTrainer ? RoleId.Trainer : u.basicStudent ? RoleId.Student : RoleId.Admin;
+
+/** True when the account has never proven its e-mail address (not verified, not exempt). */
+export const isEmailUnconfirmed = (u: Pick<BackendUser, "emailVerified" | "emailVerificationExempt">): boolean =>
+  u.emailVerified === false && !u.emailVerificationExempt;
 
 export const RoleId = {
   Admin: 1,
@@ -33,7 +50,8 @@ export interface CreateUserPayload {
   phoneNumber?: string;
   gender?: string;
   profileImageUrl?: string;
-  // Omit to have the backend generate a secure random password.
+  // Omit to send the user an activation link so they choose their own password.
+  // When set, the user must confirm the e-mail and change it at first sign-in.
   password?: string;
   roleID: number;
   isActive?: boolean;
@@ -42,8 +60,10 @@ export interface CreateUserPayload {
 export interface CreateUserResponse {
   message: string;
   userId: number;
-  // Set only when no password was sent; returned this once, never stored.
-  generatedPassword?: string | null;
+  // No password was sent: the user received a link to activate the account and choose one.
+  activationEmailSent: boolean;
+  // A password was sent: the user received a link to confirm the e-mail address.
+  verificationEmailSent: boolean;
 }
 
 export interface UpdateUserPayload {
@@ -100,6 +120,34 @@ export const deleteUser = async (id: number) => {
   return response.data;
 };
 
+// POST /User/{id}/send-activation: sends the activation link again (409 ALREADY_ACTIVATED).
+// OD-57: an administrator starts an e-mail change for an account in use. The answer is
+// neutral; nothing changes until the owner opens the link sent to the new address.
+export const requestUserEmailChange = async (id: number, newEmail: string) => {
+  const response = await api.post<{ message: string }>(`/User/${id}/email-change`, { newEmail });
+  return response.data;
+};
+
+export const sendActivationLink = async (id: number) => {
+  const response = await api.post(`/User/${id}/send-activation`);
+  return response.data;
+};
+
+// Deactivates an account through PUT /User/{id}. The backend requires the full
+// profile, so the current values are sent back unchanged with isActive=false.
+export const deactivateUser = async (user: BackendUser) =>
+  updateUser(user.id, {
+    firstName: user.firstName,
+    middleName: user.middleName ?? "",
+    lastName: user.lastName,
+    userName: user.userName,
+    email: user.email,
+    phoneNumber: user.phoneNumber || undefined,
+    gender: user.gender || undefined,
+    profileImageUrl: user.profileImageUrl ?? "",
+    isActive: false,
+  });
+
 export const roleIdToLabel = (roleId: number): string => {
   switch (roleId) {
     case RoleId.Admin:
@@ -137,6 +185,9 @@ export interface ApprovalRequest {
   email: string;
   phoneNumber: string;
   isAccepted: boolean;
+  emailVerified: boolean;
+  // Only verified (or legacy exempt) accounts can be approved.
+  canBeApproved: boolean;
   createdAt: string;
   // Grade level for students, specialization for trainers.
   detail: string;
@@ -152,6 +203,8 @@ interface ApprovalResponse {
   email?: string;
   phoneNumber?: string | null;
   isAccepted: boolean;
+  emailVerified?: boolean;
+  canBeApproved?: boolean;
   createdAt?: string;
   gradeLevel?: string | null;
   specialization?: string | null;
@@ -168,6 +221,9 @@ export const approvalService = {
       email: a.email ?? "",
       phoneNumber: a.phoneNumber ?? "",
       isAccepted: Boolean(a.isAccepted),
+      emailVerified: Boolean(a.emailVerified),
+      // Older backends without the flag: keep the previous behaviour (approvable).
+      canBeApproved: a.canBeApproved ?? true,
       createdAt: a.createdAt ?? "",
       detail: (a.role === "Trainer" ? a.specialization : a.gradeLevel) ?? "",
     }));

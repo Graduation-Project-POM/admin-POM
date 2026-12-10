@@ -10,10 +10,11 @@ import {
   IconButton,
   Chip,
 } from '@mui/material';
-import { Calendar, Users, Trophy, Clock, Trash2 } from 'lucide-react';
+import { Calendar, Users, Trophy, Clock, Archive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ContestData } from '../../../types';
 import { formatDateTime } from '../../../utils/datetime';
+import { contestStatusKey } from '../../../utils/contestStatus';
 import { brand, cardSurface, neutral, statPill, statusTone } from '../../../theme';
 
 const StyledCard = styled(Card)({
@@ -48,7 +49,12 @@ interface ContestCardProps {
   onView?: (id: number) => void;
   onEdit?: (id: number) => void;
   onProblems?: (id: number) => void;
+  // Archives the contest (DELETE /Contest/{id}); never offered while it is running.
   onDelete?: (id: number) => void;
+  // Cancels the contest; offered only while it is upcoming or running.
+  onCancel?: (id: number) => void;
+  // Hides every managing action (e.g. the contest's group is archived).
+  readOnly?: boolean;
 }
 
 export const ContestCard: React.FC<ContestCardProps> = ({
@@ -57,6 +63,8 @@ export const ContestCard: React.FC<ContestCardProps> = ({
   onEdit,
   onProblems,
   onDelete,
+  onCancel,
+  readOnly = false,
 }) => {
   const { t } = useTranslation();
   if (!contest) {
@@ -76,31 +84,41 @@ export const ContestCard: React.FC<ContestCardProps> = ({
   const problemsCount = contest.problemsCount ?? 0;
   const startDate = formatDateTime(contest.startDate);
   const endDate = formatDateTime(contest.endDate);
+  const isCancelled = contest.status === 'Cancelled';
+  // A running contest is stopped by cancelling it, never by archiving it.
+  const canArchive = !readOnly && !!onDelete && contest.status !== 'Ongoing';
+  // Ended and cancelled contests are read-only (the backend enforces it too).
+  const canEdit = !readOnly && contest.status !== 'Ended' && !isCancelled;
+  const canCancel =
+    !readOnly && !!onCancel && (contest.status === 'Upcoming' || contest.status === 'Ongoing');
 
   return (
     <StyledCard>
-      <IconButton
-        size="small"
-        aria-label={t('buttons.delete')}
-        onClick={() => onDelete?.(Number(contest.id))}
-        sx={{
-          position: 'absolute',
-          top: 12,
-          right: 12,
-          color: neutral[400],
-          '&:hover': { color: '#ef4444', bgcolor: '#fef2f2' }
-        }}
-      >
-        <Trash2 size={16} />
-      </IconButton>
+      {canArchive && (
+        <IconButton
+          size="small"
+          aria-label={t('contest.actions.archive')}
+          title={t('contest.actions.archive')}
+          onClick={() => onDelete?.(Number(contest.id))}
+          sx={{
+            position: 'absolute',
+            top: 12,
+            right: 12,
+            color: neutral[400],
+            '&:hover': { color: '#ef4444', bgcolor: '#fef2f2' }
+          }}
+        >
+          <Archive size={16} />
+        </IconButton>
+      )}
 
       <CardHeader>
-        <Typography variant="h6" sx={{ fontWeight: 700, color: neutral[800], mb: 1 }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, color: neutral[800], mb: 1, pr: canArchive ? 3 : 0 }}>
           {title}
         </Typography>
-        {contest.status === 'Cancelled' && (
+        {isCancelled && (
           <Chip
-            label={t('ui.contestCard.cancelled', 'Cancelled')}
+            label={t(contestStatusKey('Cancelled'), 'Cancelled')}
             size="small"
             sx={{
               fontWeight: 700,
@@ -162,7 +180,7 @@ export const ContestCard: React.FC<ContestCardProps> = ({
             {t('buttons.view')}
           </Button>
           {/* Ended and cancelled contests are read-only — no edit action (backend enforces too). */}
-          {contest.status !== 'Ended' && contest.status !== 'Cancelled' && (
+          {canEdit && (
             <Button
               variant="outlined"
               size="small"
@@ -180,6 +198,16 @@ export const ContestCard: React.FC<ContestCardProps> = ({
           >
             {t('ui.contestCard.problems')}
           </Button>
+          {canCancel && (
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => onCancel?.(Number(contest.id))}
+              sx={{ borderColor: statusTone.danger.border, color: statusTone.danger.fg }}
+            >
+              {t('contest.actions.cancel')}
+            </Button>
+          )}
         </ActionButtons>
       </CardContent>
     </StyledCard>

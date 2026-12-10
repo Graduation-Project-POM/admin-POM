@@ -66,6 +66,13 @@ export const navigationConfig: NavSection[] = [
         icon: "BookOpen",
         roles: ["Admin"],
       },
+      {
+        title: "System settings",
+        titleKey: "navbar.systemSettings",
+        path: "/admin/settings",
+        icon: "Settings",
+        roles: ["Admin"],
+      },
       // {
       //   title: "Reports",
       //   path: "/admin/reports",
@@ -163,6 +170,13 @@ export const navigationConfig: NavSection[] = [
         path: "/student/profile",
         icon: "UserCircle",
         roles: ["Student"],
+      },
+      {
+        title: "Account Settings",
+        titleKey: "navbar.settings",
+        path: "/settings",
+        icon: "Settings",
+        roles: ["Admin", "Trainer", "Student"],
       },
       {
         title: "Logout",
