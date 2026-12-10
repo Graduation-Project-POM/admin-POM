@@ -165,7 +165,9 @@ export const ContestCard: React.FC<ContestCardProps> = ({ contest, onViewProblem
               disabled
               sx={{ flex: 1, py: 0.5, fontSize: '12px' }}
             >
-              {t('ui.studentContestCard.comingSoon')}
+              {contest.status === 'Cancelled'
+                ? t('ui.studentContestCard.cancelled', 'Cancelled')
+                : t('ui.studentContestCard.comingSoon')}
             </Button>
           )}
         </Box>

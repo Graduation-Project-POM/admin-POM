@@ -120,7 +120,13 @@ export const ContestCard: React.FC<ContestCardProps> = ({
           <Chip
             label={t(contestStatusKey('Cancelled'), 'Cancelled')}
             size="small"
-            sx={{ bgcolor: neutral[100], color: neutral[600], border: `1px solid ${neutral[200]}`, fontWeight: 700 }}
+            sx={{
+              fontWeight: 700,
+              fontSize: '11px',
+              height: 22,
+              bgcolor: statusTone.danger.bg,
+              color: statusTone.danger.fg,
+            }}
           />
         )}
       </CardHeader>

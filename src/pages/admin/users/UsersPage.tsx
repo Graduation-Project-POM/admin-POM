@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { SharedTable } from "../../../components/ui/table/tables";
-import { Avatar, Typography, Box, Chip, Alert, Stack } from "@mui/material";
+import { Alert, Avatar, Typography, Box, Chip, Stack } from "@mui/material";
 import { styled } from "@mui/material/styles";
 import { Mail } from "lucide-react";
 import Create from "./Create";

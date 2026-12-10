@@ -28,7 +28,8 @@
       "end": "End: {{date}}",
       "startLabel": "Start",
       "endLabel": "End",
-      "problems": "Problems"
+      "problems": "Problems",
+      "cancelled": "Cancelled"
     },
     "groupCard": {
       "students": "{{count}} Students",
@@ -44,7 +45,8 @@
       "viewProblemsGrades": "View Problems & Grades",
       "comingSoon": "Coming Soon",
       "startShort": "Start",
-      "endShort": "End"
+      "endShort": "End",
+      "cancelled": "Cancelled"
     },
     "studentGroupCard": {
       "trainerLabel": "Trainer: {{name}}",

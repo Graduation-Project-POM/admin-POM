@@ -38,6 +38,18 @@ export const resolveContestStatus = (
 export const contestStatusKey = (label: string): string =>
   `contest.status.${label.toLowerCase()}`;
 
+/**
+ * Status label of a contest from a group contest list. The API's status says when a
+ * contest was cancelled (the dates cannot); otherwise the dates decide, with the live clock.
+ */
+export const getGroupContestStatus = (
+  status: ContestStatus | undefined,
+  startAt: string | number | Date,
+  endAt: string | number | Date,
+  now?: number,
+): ContestStatusLabel | "Cancelled" =>
+  status === ContestStatus.Cancelled ? "Cancelled" : getContestStatus(startAt, endAt, now);
+
 export const getContestStatusNumber = (
   startAt: string | number | Date,
   endAt: string | number | Date,

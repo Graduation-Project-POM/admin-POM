@@ -4,6 +4,8 @@ export interface TrainerOption {
   id: number;
   name: string;
   specialization: string;
+  // Deactivated trainers cannot be given a group (backend answers 409 ACCOUNT_INACTIVE).
+  isActive: boolean;
 }
 
 // Full trainer profile (GET /Trainer/{id}) for the View Profile screen.
@@ -48,6 +50,7 @@ export const trainerService = {
         id: Number(tr.id ?? tr.iD ?? tr.ID),
         name: name || `Trainer #${tr.id ?? tr.iD ?? tr.ID}`,
         specialization: tr.specialization ?? "",
+        isActive: tr.isActive !== false,
       };
     });
   },

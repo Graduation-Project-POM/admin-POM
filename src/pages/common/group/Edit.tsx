@@ -104,7 +104,9 @@ const EditGroups = ({ open, onClose, group, onSave }: EditGroupProps) => {
 
           {isAdmin && (
             <TrainerPicker
-              trainers={trainers}
+              // Active trainers, plus the current one even if deactivated: the assignment
+              // stays visible and can be kept while other details are edited.
+              trainers={trainers.filter((tr) => tr.isActive || tr.id === group?.trainerId)}
               trainerId={trainerId}
               onChange={(id) => { setTrainerId(id); setError(null); }}
             />

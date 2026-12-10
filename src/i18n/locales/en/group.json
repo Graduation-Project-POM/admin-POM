@@ -62,6 +62,8 @@
       "assignTrainer": "Assign Trainer",
       "selectTrainer": "Select a trainer...",
       "noTrainers": "No trainers available",
+      "trainerDeactivated": "deactivated",
+      "currentTrainerDeactivated": "The current trainer's account is deactivated. You can keep this assignment and edit other details, or reassign the group to an active trainer.",
       "members": "Members",
       "autoCoachNote": "You'll be assigned as this group's coach.",
       "membersSelected": "{{count}} selected",

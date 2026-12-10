@@ -1,3 +1,5 @@
+import type { ContestStatus } from "./contest";
+
 export interface Group {
   id: number;
   name: string;
@@ -43,7 +45,7 @@ export interface GroupContest {
   participantCount?: number;
   // 1 Upcoming, 2 Running, 3 Ended, 4 Cancelled — derived by the backend
   // (Cancelled overrides the dates).
-  status?: number;
+  status?: ContestStatus;
   // When the contest was cancelled (UTC ISO), or null.
   cancelledAt?: string | null;
 }
