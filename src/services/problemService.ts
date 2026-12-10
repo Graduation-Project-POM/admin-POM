@@ -117,19 +117,6 @@ export interface SubmitSolutionPayload {
   saveAsDraft?: boolean;
 }
 
-/** How many Problem Bank submissions the student may still make for a problem. */
-export interface BankSubmissionLimit {
-  problemId: number;
-  limit: number;
-  used: number;
-  remaining: number;
-}
-
-export const getBankSubmissionLimit = async (problemId: number): Promise<BankSubmissionLimit> => {
-  const response = await api.get<BankSubmissionLimit>(`${BASE}/${problemId}/bank/submission-limit`);
-  return response.data;
-};
-
 export const submitSolution = async (
   problemId: number,
   data: SubmitSolutionPayload,

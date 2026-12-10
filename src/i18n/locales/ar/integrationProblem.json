@@ -1,7 +1,4 @@
 {
-  "navbar": {
-    "systemSettings": "إعدادات النظام"
-  },
   "integrationProblem": {
     "protected": {
       "badge": "محمية",
@@ -13,8 +10,6 @@
       "createVersionFailed": "تعذّر إنشاء إصدار جديد."
     },
     "bank": {
-      "attemptsLeft": "المحاولات المتبقية: {{remaining}} من {{limit}}",
-      "limitReached": "استنفدت جميع المحاولات المسموح بها لهذه المسألة ({{limit}}). احذف أحد حلولك لتتمكن من الإرسال مجددًا.",
       "saveAsDraft": "حفظ كمسودة (لا يراها غيرك)",
       "restrictedTitle": "غير متاح أثناء مسابقتك",
       "restrictedChip": "ضمن مسابقتك"
@@ -29,19 +24,6 @@
     },
     "media": {
       "unavailable": "الصورة غير متاحة"
-    },
-    "settings": {
-      "title": "إعدادات النظام",
-      "subtitle": "إعدادات تنطبق على المنصة بأكملها",
-      "bankSection": "بنك المسائل",
-      "limitLabel": "الحد الأقصى لعدد الحلول لكل طالب في كل مسألة",
-      "limitHelp": "عدد صحيح من {{min}} إلى {{max}}. تُحتسب المسودات ضمن الحد.",
-      "outOfRange": "أدخل عددًا صحيحًا من {{min}} إلى {{max}}.",
-      "save": "حفظ",
-      "saving": "جارٍ الحفظ...",
-      "saved": "حُفظت الإعدادات.",
-      "loadError": "تعذّر تحميل الإعدادات.",
-      "saveError": "تعذّر حفظ الإعدادات."
     }
   }
 }

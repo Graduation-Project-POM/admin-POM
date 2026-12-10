@@ -1,7 +1,4 @@
 {
-  "navbar": {
-    "systemSettings": "System settings"
-  },
   "integrationProblem": {
     "protected": {
       "badge": "Protected",
@@ -13,8 +10,6 @@
       "createVersionFailed": "Failed to create a new version."
     },
     "bank": {
-      "attemptsLeft": "Attempts left: {{remaining}} of {{limit}}",
-      "limitReached": "You have used all {{limit}} attempts for this problem. Delete one of your submissions to submit again.",
       "saveAsDraft": "Save as a draft (only you can see it)",
       "restrictedTitle": "Unavailable during your contest",
       "restrictedChip": "In your contest"
@@ -29,19 +24,6 @@
     },
     "media": {
       "unavailable": "Image unavailable"
-    },
-    "settings": {
-      "title": "System settings",
-      "subtitle": "Settings that apply to the whole platform",
-      "bankSection": "Problem Bank",
-      "limitLabel": "Maximum submissions per student per problem",
-      "limitHelp": "A whole number from {{min}} to {{max}}. Drafts count towards the limit.",
-      "outOfRange": "Enter a whole number from {{min}} to {{max}}.",
-      "save": "Save",
-      "saving": "Saving...",
-      "saved": "Settings saved.",
-      "loadError": "Failed to load the settings.",
-      "saveError": "Failed to save the settings."
     }
   }
 }

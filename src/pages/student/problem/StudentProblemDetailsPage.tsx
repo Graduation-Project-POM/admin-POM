@@ -15,10 +15,8 @@ import { getApiErrorMessage } from '../../../utils/apiError';
 import {
   getProblemById,
   getStudentProblemSolutions,
-  getBankSubmissionLimit,
   difficultyIdToLabel,
   type BackendProblem,
-  type BankSubmissionLimit,
   type Submission,
   type SubmissionLists,
 } from '../../../services/problemService';
@@ -52,8 +50,6 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [solveOpen, setSolveOpen] = useState(false);
-  // Problem Bank attempts left (null while unknown or unavailable).
-  const [limit, setLimit] = useState<BankSubmissionLimit | null>(null);
 
   // Other students' solutions are hidden by default and are only requested
   // from the server once the student asks for them.
@@ -63,15 +59,6 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
   const [othersError, setOthersError] = useState<string | null>(null);
   // Ignores a response that arrives after the student already hid the list again.
   const requestSeq = useRef(0);
-
-  // Informational only; the server enforces the limit when submitting.
-  const loadLimit = useCallback(async () => {
-    try {
-      setLimit(await getBankSubmissionLimit(problemId));
-    } catch {
-      setLimit(null);
-    }
-  }, [problemId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -83,13 +70,12 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
       ]);
       setProblem(prob);
       setMine(tagSubmissions(solutions.mine));
-      if (!prob.bankRestricted && !solutions.bankRestricted) void loadLimit();
     } catch (err: unknown) {
       setError(getApiErrorMessage(err, t('student.problemDetails.notFound')));
     } finally {
       setLoading(false);
     }
-  }, [problemId, t, loadLimit]);
+  }, [problemId, t]);
 
   useEffect(() => {
     load();
@@ -133,7 +119,6 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
   // submissions: refresh without changing the toggle state.
   const refreshSolutions = () => {
     void fetchSolutions(showOthers);
-    if (!problem?.bankRestricted) void loadLimit();
   };
 
   // Image links expire after a few minutes: fetch fresh ones in place.
@@ -162,7 +147,6 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
   // A contest the student takes part in uses this problem: its Problem Bank
   // solutions, discussion and submitting are unavailable until it is over.
   const restricted = problem.bankRestricted === true;
-  const limitReached = limit != null && limit.remaining <= 0;
 
   return (
     <Box sx={{ pb: 8 }}>
@@ -221,29 +205,11 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
         )}
 
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 1.5, mt: 3, flexWrap: 'wrap' }}>
-          {!restricted && limit && (
-            <Chip
-              label={
-                limitReached
-                  ? t('integrationProblem.bank.limitReached', { limit: limit.limit })
-                  : t('integrationProblem.bank.attemptsLeft', { remaining: limit.remaining, limit: limit.limit })
-              }
-              size="small"
-              sx={{
-                fontWeight: 600,
-                height: 'auto',
-                py: 0.5,
-                '& .MuiChip-label': { whiteSpace: 'normal' },
-                bgcolor: limitReached ? statusTone.warning.bg : neutral[100],
-                color: limitReached ? statusTone.warning.fg : neutral[700],
-              }}
-            />
-          )}
           <Button
             variantType="default"
             startIcon={<Send size={16} />}
             onClick={() => setSolveOpen(true)}
-            disabled={restricted || limitReached}
+            disabled={restricted}
           >
             {t('student.problems.solve')}
           </Button>

@@ -34,7 +34,6 @@ import ResetPassword from "./components/Credentials/ResetPassword/resetPassword"
 import LinkConfirm from "./components/Credentials/LinkConfirm/linkConfirm";
 import ChangePasswordPage from "./components/Credentials/ChangePassword/changePassword";
 import AccountSettingsPage from "./pages/common/settings/AccountSettingsPage";
-import SystemSettingsPage from "./pages/admin/settings/SystemSettingsPage";
 import { CHANGE_PASSWORD_PATH } from "./services/authService";
 import { AuthProvider, useAuth } from "./services/AuthContext";
 import { DirectionProvider } from "./providers/DirectionProvider";
@@ -102,7 +101,6 @@ function AppRoutes() {
                   />
                   <Route path="/admin/profile" element={<ProfilePage />} />
                   <Route path="/admin/help" element={<HelpCenterPage />} />
-                  <Route path="/admin/settings" element={<SystemSettingsPage />} />
                 </Route>
 
                 {/* Trainer-only */}

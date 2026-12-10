@@ -4,7 +4,6 @@
     "ACCOUNT_INCOMPLETE": "Your account is not set up completely. Please contact an administrator.",
     "ACCOUNT_UNVERIFIED": "Please confirm your e-mail address before signing in.",
     "ALREADY_ACTIVATED": "This account is already activated.",
-    "BANK_SUBMISSION_LIMIT_REACHED": "You have reached the submission limit for this problem ({{used}}/{{limit}}). Delete one of your submissions to free a slot.",
     "CANNOT_CHANGE_OWN_ACCESS": "You cannot change your own role or deactivate your own account.",
     "CANNOT_DELETE_SELF": "You cannot delete your own account.",
     "CONTEST_CANCELLED": "This contest was cancelled.",
