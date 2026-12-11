@@ -176,6 +176,14 @@ export const endSession = async (id: string) => {
 
 // Links sent by e-mail carry a one-time token: /verify-email, /activate-account,
 // /reset-password and /confirm-email-change on this site.
+// What the page of an e-mailed link should show, asked when the page opens. Uses nothing up:
+// "valid" (show the button or form), "done" (the address is already confirmed, nothing to
+// do) or "invalid" (the link is no longer valid).
+export type LinkKind = "verify" | "activate" | "reset" | "emailChange";
+export type LinkState = "valid" | "done" | "invalid";
+export const getLinkStatus = async (token: string, kind: LinkKind) =>
+  (await api.post<{ state: LinkState }>("/Auth/link-status", { token, kind })).data.state;
+
 // alreadyConfirmed: the link was used before (or replaced by a newer one that was used),
 // and the address it was sent to is confirmed. Nothing changed this time.
 export const verifyEmail = async (token: string) =>

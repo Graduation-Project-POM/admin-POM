@@ -30,7 +30,8 @@
   "activateAccount": {
     "title": "Activate your account",
     "subtitle": "Choose a password for your account",
-    "invalidLinkMessage": "The activation link is missing or incomplete. Ask an administrator to send a new one.",
+    "invalidLinkMessage": "This activation link is no longer valid. Ask an administrator to send a new one.",
+    "alreadyActivatedMessage": "Your account is already activated. You can sign in with your user name and the password you chose.",
     "requestNewLinkButton": "Back to Sign In",
     "resetButton": "Activate account",
     "resetFailed": "Could not activate your account. The link may have expired.",

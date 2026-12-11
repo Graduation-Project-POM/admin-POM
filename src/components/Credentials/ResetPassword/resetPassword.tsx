@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Box, Button, TextField, Typography, Paper, Container, Alert, Link,
   InputAdornment, IconButton, CircularProgress,
@@ -10,7 +10,7 @@ import {
   containerStyles, paperStyles, titleStyles, subtitleStyles,
   formStyles, textFieldStyles, buttonStyles, linkStyles,
 } from "../authStyle";
-import { activateAccount, resetPassword } from "../../../services/authService";
+import { activateAccount, getLinkStatus, resetPassword } from "../../../services/authService";
 import { getApiErrorMessage } from "../../../utils/apiError";
 import { LanguageToggle } from "../../common/LanguageToggle";
 
@@ -18,6 +18,9 @@ import { LanguageToggle } from "../../common/LanguageToggle";
  * Opened from an e-mailed link: /reset-password?token=... (mode "reset") or
  * /activate-account?token=... (mode "activate", an account created by an
  * administrator). Both choose a password, then go to sign-in.
+ *
+ * On opening, the page asks whether the link can still be used. The form is shown only
+ * then; a link that was already used or is no longer valid shows just the message.
  */
 export default function ResetPassword({ mode = "reset" }: { mode?: "reset" | "activate" }) {
   const k = mode === "activate" ? "activateAccount" : "resetPassword";
@@ -26,7 +29,22 @@ export default function ResetPassword({ mode = "reset" }: { mode?: "reset" | "ac
   const [searchParams] = useSearchParams();
 
   const token = searchParams.get("token") ?? "";
-  const linkIsValid = Boolean(token);
+  // "done": an activation link whose account is already activated.
+  const [linkState, setLinkState] = useState<"checking" | "valid" | "done" | "invalid">(token ? "checking" : "invalid");
+  const linkIsValid = linkState === "valid";
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    getLinkStatus(token, mode)
+      .then((status) => !cancelled && setLinkState(status))
+      // The check could not be made (e.g. no connection): show the form; using the link
+      // still checks everything.
+      .catch(() => !cancelled && setLinkState("valid"));
+    return () => {
+      cancelled = true;
+    };
+  }, [token, mode]);
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -92,13 +110,26 @@ export default function ResetPassword({ mode = "reset" }: { mode?: "reset" | "ac
             {t(`${k}.title`)}
           </Typography>
 
-          <Typography variant="body2" color="text.secondary" sx={subtitleStyles}>
-            {linkIsValid
-              ? t(`${k}.subtitle`)
-              : t("resetPassword.invalidLinkSubtitle")}
-          </Typography>
+          {linkState !== "checking" && linkState !== "done" && (
+            <Typography variant="body2" color="text.secondary" sx={subtitleStyles}>
+              {linkIsValid
+                ? t(`${k}.subtitle`)
+                : t("resetPassword.invalidLinkSubtitle")}
+            </Typography>
+          )}
 
-          {!linkIsValid ? (
+          {linkState === "checking" ? (
+            <CircularProgress sx={{ mt: 2 }} />
+          ) : linkState === "done" ? (
+            <Box sx={formStyles}>
+              <Alert severity="success" sx={{ width: "100%", mb: 2 }}>
+                {t("activateAccount.alreadyActivatedMessage")}
+              </Alert>
+              <Button fullWidth variant="contained" sx={buttonStyles} onClick={() => navigate("/credentials/login")}>
+                {t("forgotPassword.backToLoginButton")}
+              </Button>
+            </Box>
+          ) : !linkIsValid ? (
             <Box sx={formStyles}>
               <Alert severity="error" sx={{ width: "100%", mb: 2 }}>
                 {t(`${k}.invalidLinkMessage`)}

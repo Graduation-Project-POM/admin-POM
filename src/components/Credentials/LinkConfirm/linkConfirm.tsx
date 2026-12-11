@@ -1,9 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Box, Button, Typography, Paper, Container, Alert, CircularProgress } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { containerStyles, paperStyles, titleStyles, subtitleStyles, formStyles, buttonStyles } from "../authStyle";
-import { confirmEmailChange, verifyEmail } from "../../../services/authService";
+import { confirmEmailChange, getLinkStatus, verifyEmail } from "../../../services/authService";
 import { getApiErrorMessage } from "../../../utils/apiError";
 import { LanguageToggle } from "../../common/LanguageToggle";
 import { useAuth } from "../../../services/AuthContext";
@@ -15,6 +15,10 @@ import { useAuth } from "../../../services/AuthContext";
  * Opening the page changes nothing: mail scanners and link previews open links
  * automatically, so the token is sent (POST) only when the person presses the
  * confirm button, and only once. The page then shows the result.
+ *
+ * On opening, the page asks whether the link can still be used. The button is shown
+ * only then; a link that was already used (address already confirmed) or is no longer
+ * valid shows just the message.
  */
 export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }) {
   const { t } = useTranslation();
@@ -24,10 +28,30 @@ export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }
   const token = searchParams.get("token") ?? "";
   const k = mode === "verify" ? "verifyEmail" : "confirmEmailChange";
 
-  const [state, setState] = useState<"ready" | "working" | "done" | "failed">(token ? "ready" : "failed");
+  const [state, setState] = useState<"checking" | "ready" | "working" | "done" | "failed">(token ? "checking" : "failed");
   const [error, setError] = useState("");
   const [alreadyConfirmed, setAlreadyConfirmed] = useState(false);
   const sent = useRef(false);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    getLinkStatus(token, mode === "verify" ? "verify" : "emailChange")
+      .then((status) => {
+        if (cancelled) return;
+        if (status === "valid") setState("ready");
+        else if (status === "done") {
+          setAlreadyConfirmed(true);
+          setState("done");
+        } else setState("failed");
+      })
+      // The check could not be made (e.g. no connection): show the button; using the link
+      // still checks everything.
+      .catch(() => !cancelled && setState("ready"));
+    return () => {
+      cancelled = true;
+    };
+  }, [token, mode]);
 
   const confirm = () => {
     // Links are single-use: never send the same token twice (double clicks included).
@@ -67,6 +91,8 @@ export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }
             </Box>
           )}
 
+          {state === "checking" && <CircularProgress sx={{ mt: 2 }} />}
+
           {state === "working" && (
             <>
               <Typography variant="body2" color="text.secondary" sx={subtitleStyles}>
@@ -90,7 +116,7 @@ export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }
           {state === "failed" && (
             <Box sx={formStyles}>
               <Alert severity="error" sx={{ width: "100%", mb: 2 }}>
-                {token ? error : t("errors.INVALID_OR_EXPIRED_LINK")}
+                {error || t("errors.INVALID_OR_EXPIRED_LINK")}
               </Alert>
               {mode === "verify" ? (
                 <Button
