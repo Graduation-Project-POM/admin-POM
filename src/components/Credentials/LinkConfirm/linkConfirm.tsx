@@ -26,6 +26,7 @@ export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }
 
   const [state, setState] = useState<"ready" | "working" | "done" | "failed">(token ? "ready" : "failed");
   const [error, setError] = useState("");
+  const [alreadyConfirmed, setAlreadyConfirmed] = useState(false);
   const sent = useRef(false);
 
   const confirm = () => {
@@ -34,7 +35,8 @@ export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }
     sent.current = true;
     setState("working");
     (mode === "verify" ? verifyEmail(token) : confirmEmailChange(token))
-      .then(() => {
+      .then((result) => {
+        setAlreadyConfirmed(mode === "verify" && "alreadyConfirmed" in result && Boolean(result.alreadyConfirmed));
         setState("done");
         // A changed address ends every session; sign this device out locally too.
         if (mode === "emailChange" && sessionToken) logout();
@@ -77,7 +79,7 @@ export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }
           {state === "done" && (
             <Box sx={formStyles}>
               <Alert severity="success" sx={{ width: "100%", mb: 2 }}>
-                {t(`${k}.successMessage`)}
+                {alreadyConfirmed ? t("verifyEmail.alreadyConfirmedMessage") : t(`${k}.successMessage`)}
               </Alert>
               <Button fullWidth variant="contained" sx={buttonStyles} onClick={() => navigate("/credentials/login")}>
                 {t("forgotPassword.backToLoginButton")}

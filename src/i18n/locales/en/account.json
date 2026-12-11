@@ -15,7 +15,8 @@
     "confirmButton": "Confirm my e-mail address",
     "working": "Confirming your address…",
     "successMessage": "Your e-mail address is confirmed. An administrator will review your registration; you can sign in once it is approved.",
-    "failed": "This link is no longer valid. Please request a new one."
+    "failed": "This link is no longer valid. Please request a new one.",
+    "alreadyConfirmedMessage": "Your e-mail address is already confirmed. There is nothing more to do with this link."
   },
   "confirmEmailChange": {
     "title": "Confirm new e-mail address",

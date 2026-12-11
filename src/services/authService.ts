@@ -176,8 +176,10 @@ export const endSession = async (id: string) => {
 
 // Links sent by e-mail carry a one-time token: /verify-email, /activate-account,
 // /reset-password and /confirm-email-change on this site.
+// alreadyConfirmed: the link was used before (or replaced by a newer one that was used),
+// and the address it was sent to is confirmed. Nothing changed this time.
 export const verifyEmail = async (token: string) =>
-  (await api.post<{ message: string }>("/Auth/verify-email", { token })).data;
+  (await api.post<{ message: string; alreadyConfirmed?: boolean }>("/Auth/verify-email", { token })).data;
 
 export const resendVerification = async (email: string) =>
   (await api.post<{ message: string }>("/Auth/resend-verification", { email })).data;
