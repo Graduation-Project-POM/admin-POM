@@ -45,6 +45,9 @@
       "city": "City",
       "schoolName": "School Name",
       "nationalId": "National ID",
+      "subtitle": "Your school and grade details",
+      "totalPointsLabel": "Total Points",
+      "rankLabel": "Rank",
       "score": "Score: {{score}}",
       "solved": "Solved: {{count}}",
       "loadError": "Failed to load your profile. Please try again.",
@@ -58,6 +61,9 @@
         "nationalIdRequired": "National ID is required.",
         "nationalIdLength": "National ID must be exactly 9 characters."
       }
+    },
+    "roles": {
+      "student": "Student"
     },
     "view": {
       "city": "City",

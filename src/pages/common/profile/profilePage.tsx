@@ -168,7 +168,17 @@ const ProfilePage: React.FC = () => {
 
   const fieldSx = {
     "& .MuiOutlinedInput-root": { borderRadius: "12px", backgroundColor: neutral[0] },
+    // Student view: keep read-only values legible instead of washed-out grey.
+    ...(isStudent && {
+      "& .MuiOutlinedInput-root.Mui-disabled": { backgroundColor: neutral[50] },
+      "& .MuiOutlinedInput-root.Mui-disabled fieldset": { borderColor: neutral[200] },
+      "& .MuiInputBase-input.Mui-disabled": { WebkitTextFillColor: neutral[800] },
+      "& .MuiInputLabel-root.Mui-disabled": { color: neutral[500] },
+    }),
   };
+  const fullNameTrimmed = profile.fullName.trim();
+  const headerName = isStudent ? fullNameTrimmed || profile.displayName : profile.displayName;
+  const roleLabel = isStudent ? t("profile.roles.student") : role;
 
   return (
     <Box
@@ -188,7 +198,7 @@ const ProfilePage: React.FC = () => {
         <Box sx={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
           <Typography
             variant="body1"
-            sx={{ color: neutral[500], borderLeft: `3px solid ${brand[500]}`, pl: 2, fontWeight: 500 }}
+            sx={{ color: neutral[500], borderInlineStart: `3px solid ${brand[500]}`, paddingInlineStart: 2, fontWeight: 500 }}
           >
             {t("profile.subtitle")}
           </Typography>
@@ -207,27 +217,36 @@ const ProfilePage: React.FC = () => {
           >
             <CardContent sx={{ p: 3 }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 3, flexWrap: "wrap", gap: 2 }}>
-                <Box sx={{ display: "flex", gap: 2, alignItems: "center" }}>
+                <Box sx={{ display: "flex", gap: { xs: 1.5, sm: 2.5 }, alignItems: "center", minWidth: 0, flex: 1 }}>
                   <Avatar
                     sx={{
                       bgcolor: brand[500],
-                      width: 64,
-                      height: 64,
-                      fontSize: "1.5rem",
+                      width: { xs: 64, sm: 76 },
+                      height: { xs: 64, sm: 76 },
+                      fontSize: { xs: "1.5rem", sm: "1.8rem" },
                       fontWeight: 600,
                       boxShadow: "0 4px 12px rgba(139,29,35,0.2)",
+                      ...(isStudent && { border: `3px solid ${neutral[0]}`, outline: `2px solid ${statusTone.danger.border}` }),
                     }}
                   >
-                    {profile.fullName.charAt(0)}
+                    {(isStudent ? headerName : profile.fullName).charAt(0)}
                   </Avatar>
-                  <Box>
-                    <Typography variant="h6" sx={{ fontWeight: 700, color: neutral[900] }}>
-                      {profile.displayName}
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="h6" sx={{ fontWeight: 700, color: neutral[900], wordBreak: "break-word", lineHeight: 1.3 }}>
+                      {headerName}
                     </Typography>
+                    {isStudent && fullNameTrimmed && profile.displayName && (
+                      <Typography
+                        dir="ltr"
+                        sx={{ fontSize: "0.85rem", color: neutral[500], unicodeBidi: "isolate", textAlign: "start" }}
+                      >
+                        @{profile.displayName}
+                      </Typography>
+                    )}
                     <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.5, flexWrap: "wrap" }}>
                       {role && (
                         <Chip
-                          label={role}
+                          label={roleLabel}
                           size="small"
                           sx={{
                             bgcolor: neutral[100],
@@ -241,14 +260,14 @@ const ProfilePage: React.FC = () => {
                       {isStudent && studentStats && (
                         <>
                           <Chip
-                            label={`${t("profile.student.totalPointsLabel", "Total Points")}: ${studentStats.totalPoints ?? t("integrationContest.notAvailable")}`}
+                            label={`${t("profile.student.totalPointsLabel")}: ${studentStats.totalPoints ?? t("integrationContest.notAvailable")}`}
                             size="small"
                             sx={{ bgcolor: "#fef2f2", color: brand[500], fontWeight: 700, fontSize: "0.7rem", borderRadius: "30px" }}
                           />
                           <Chip
                             label={
                               studentStats.rank != null
-                                ? `${t("profile.student.rankLabel", "Rank")}: #${studentStats.rank}`
+                                ? `${t("profile.student.rankLabel")}: #${studentStats.rank}`
                                 : t("integrationContest.notRanked")
                             }
                             size="small"
@@ -335,7 +354,7 @@ const ProfilePage: React.FC = () => {
 
               <Typography
                 variant="subtitle1"
-                sx={{ fontWeight: 700, color: neutral[900], mb: 2, fontSize: "1.1rem" }}
+                sx={{ fontWeight: 700, color: neutral[900], mb: 2.5, fontSize: "1.1rem" }}
               >
                 {t("profile.personalInformation")}
               </Typography>
@@ -395,6 +414,7 @@ const ProfilePage: React.FC = () => {
                   <TextField
                     fullWidth
                     label={t("form.labels.phone")}
+                    slotProps={isStudent ? { htmlInput: { dir: "ltr", style: { textAlign: "start" } } } : undefined}
                     value={profile.phone}
                     onChange={handleChange("phone")}
                     disabled={!isEditing}
@@ -467,7 +487,13 @@ const ProfilePage: React.FC = () => {
         </Grid>
       </Grid>
 
-      {isStudent && <StudentAcademicInfo />}
+      {isStudent && (
+        <Grid container>
+          <Grid size={{ xs: 12, md: 10 }}>
+            <StudentAcademicInfo />
+          </Grid>
+        </Grid>
+      )}
     </Box>
   );
 };

@@ -45,6 +45,9 @@
       "city": "المدينة",
       "schoolName": "اسم المدرسة",
       "nationalId": "رقم الهوية",
+      "subtitle": "تفاصيل مدرستك ومستواك الدراسي",
+      "totalPointsLabel": "إجمالي النقاط",
+      "rankLabel": "الترتيب",
       "score": "النقاط: {{score}}",
       "solved": "المحلولة: {{count}}",
       "loadError": "فشل تحميل ملفك الشخصي. حاول مرة أخرى.",
@@ -58,6 +61,9 @@
         "nationalIdRequired": "رقم الهوية مطلوب.",
         "nationalIdLength": "يجب أن يتكون رقم الهوية من 9 أحرف بالضبط."
       }
+    },
+    "roles": {
+      "student": "طالب"
     },
     "view": {
       "city": "المدينة",

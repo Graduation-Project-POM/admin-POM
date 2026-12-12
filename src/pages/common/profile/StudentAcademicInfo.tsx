@@ -126,19 +126,28 @@ export const StudentAcademicInfo = () => {
     setErrors({});
   };
 
-  const fieldSx = { "& .MuiOutlinedInput-root": { borderRadius: "12px", backgroundColor: neutral[0] } };
+  const fieldSx = {
+    "& .MuiOutlinedInput-root": { borderRadius: "12px", backgroundColor: neutral[0] },
+    "& .MuiOutlinedInput-root.Mui-disabled": { backgroundColor: neutral[50] },
+    "& .MuiOutlinedInput-root.Mui-disabled fieldset": { borderColor: neutral[200] },
+    "& .MuiInputBase-input.Mui-disabled": { WebkitTextFillColor: neutral[800] },
+    "& .MuiInputLabel-root.Mui-disabled": { color: neutral[500] },
+  };
 
   return (
-    <Card sx={{ borderRadius: "20px", border: `1px solid ${neutral[200]}`, boxShadow: "0 4px 12px rgba(0,0,0,0.03)", mt: 4 }}>
+    <Card sx={{ borderRadius: "20px", border: `1px solid ${neutral[200]}`, boxShadow: "0 4px 12px rgba(0,0,0,0.03)", mt: 4, overflow: "visible" }}>
       <CardContent sx={{ p: 3 }}>
         <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2, flexWrap: "wrap", gap: 2 }}>
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-            <Box sx={{ bgcolor: statusTone.danger.bg, p: 1, borderRadius: "12px", display: "flex" }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
+            <Box sx={{ bgcolor: statusTone.danger.bg, p: 1.25, borderRadius: "12px", display: "flex", flexShrink: 0 }}>
               <GraduationCap size={22} color={brand[500]} />
             </Box>
             <Box>
               <Typography variant="subtitle1" sx={{ fontWeight: 700, color: neutral[900], fontSize: "1.1rem" }}>
                 {t("profile.student.title")}
+              </Typography>
+              <Typography sx={{ fontSize: "0.85rem", color: neutral[500] }}>
+                {t("profile.student.subtitle")}
               </Typography>
             </Box>
           </Box>
@@ -191,6 +200,7 @@ export const StudentAcademicInfo = () => {
               </Grid>
               <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField fullWidth required size="small" label={t("profile.student.nationalId")} value={form.nationalId}
+                  slotProps={{ htmlInput: { dir: "ltr", style: { textAlign: "start" } } }}
                   onChange={handleChange("nationalId")} disabled={!isEditing}
                   error={!!errors.nationalId} helperText={errors.nationalId} sx={fieldSx} />
               </Grid>
