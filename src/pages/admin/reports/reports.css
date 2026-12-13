@@ -1,0 +1,41 @@
+/* Print layout for the admin reports: only the report is printed, without navigation or controls. */
+/* @page cannot be nested inside @media; it only affects printing anyway. The page margin is zero and the spacing is
+   padding on the report instead, so the printed content never depends on the browser's margin clipping (which cuts RTL pages). */
+@page { size: A4 landscape; margin: 0; }
+
+@media print {
+  body * { visibility: hidden !important; }
+  #report-print-root, #report-print-root * { visibility: visible !important; }
+  /* Take the app shell out of the layout (a merely invisible sidebar still occupies space and, in RTL, clips the report). */
+  #root > div:has(> #main-content) { display: block !important; }
+  #root > div:has(> #main-content) > :not(#main-content) { display: none !important; }
+  #main-content { margin: 0 !important; padding: 0 !important; width: 100% !important; max-width: none !important; }
+  #report-print-root {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    box-sizing: border-box !important;
+    padding: 10mm !important;
+  }
+  #report-print-root .MuiContainer-root { max-width: none !important; padding: 0 !important; }
+  /* Neither the sticky table header nor the scroll container may clip the printed table. */
+  #report-print-root .MuiTableContainer-root { max-height: none !important; overflow: visible !important; }
+  #report-print-root .MuiTableCell-stickyHeader { position: static !important; }
+  /* Wide tables must fit the page: wrap cells. (Do not force widths on .recharts-wrapper: it sits inside a 0x0 helper div.) */
+  #report-print-root table { width: 100% !important; table-layout: auto !important; }
+  /* break-word, not anywhere: "anywhere" lets columns shrink below their words, which then split ("Sta/tus"). */
+  #report-print-root .MuiTableCell-root { white-space: normal !important; overflow-wrap: break-word;word-break: normal; min-width: 0 !important; max-width: none !important; padding: 3px 5px !important; font-size: 9.5px !important; }
+  #report-print-root .MuiTableContainer-root { overflow: visible !important; }
+  /* Charts are measured for the screen and are not re-measured for the page width when printing, so scale them with CSS.
+     Recharts nests .recharts-wrapper in a 0x0 helper div: that helper must be released before max-width can apply. */
+  #report-print-root .recharts-responsive-container > div { width: 100% !important; height: auto !important; }
+  #report-print-root .recharts-wrapper { max-width: 100% !important; height: auto !important; }
+  #report-print-root .recharts-wrapper > svg.recharts-surface { max-width: 100%; height: auto !important; }
+  #report-print-root thead { display: table-header-group; }
+  #report-print-root tr { break-inside: avoid; }
+  #report-print-root .no-print { display: none !important; }
+  #report-print-root .print-only { display: block !important; }
+  #report-print-root .report-card { box-shadow: none !important; break-inside: avoid; }
+  html, body, #root, main { height: auto !important; overflow: visible !important; background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

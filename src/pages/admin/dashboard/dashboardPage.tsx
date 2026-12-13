@@ -101,8 +101,7 @@ const AdminDashboard: React.FC = () => {
     { label: t("admin.dashboard.quickActions.manageUsers"), icon: Users, path: "/admin/users" },
     { label: t("admin.dashboard.quickActions.reviewTrainers"), icon: UserCog, path: "/admin/approvals" },
     { label: t("admin.dashboard.quickActions.contests"), icon: Trophy, path: "/admin/contests" },
-    { label: t("admin.dashboard.quickActions.partners"), icon: Briefcase, path: "/admin/groups" },
-    { label: t("admin.dashboard.quickActions.reports"), icon: BarChart3, path: "/admin/problems" },
+    { label: t("admin.dashboard.quickActions.reports"), icon: BarChart3, path: "/admin/reports" },
   ];
 
   if (loading) {

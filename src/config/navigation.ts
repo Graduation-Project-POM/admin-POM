@@ -66,12 +66,13 @@ export const navigationConfig: NavSection[] = [
         icon: "BookOpen",
         roles: ["Admin"],
       },
-      // {
-      //   title: "Reports",
-      //   path: "/admin/reports",
-      //   icon: "BarChart3",
-      //   roles: ["Admin"],
-      // },
+      {
+        title: "Reports",
+        titleKey: "navbar.reports",
+        path: "/admin/reports",
+        icon: "BarChart3",
+        roles: ["Admin"],
+      },
       {
         title: "Help Center",
         titleKey: "navbar.help",

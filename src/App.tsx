@@ -7,7 +7,11 @@ import {
   Outlet,
 } from "react-router-dom";
 import type { UserRole } from "./types";
+import { Suspense, lazy } from "react";
 import { Page } from "./components/common/Page";
+import { LoadingState } from "./components/common/states";
+
+const ReportsPage = lazy(() => import("./pages/admin/reports/ReportsPage"));
 import { DashboardLayout } from "./components/layout/Dashboard";
 import { AdminApprovalsPage } from "./pages/admin/approval/ApprovalsPage";
 import AdminDashboard from "./pages/admin/dashboard/dashboardPage";
@@ -97,7 +101,11 @@ function AppRoutes() {
                   />
                   <Route
                     path="/admin/reports"
-                    element={<Page title="System Reports" />}
+                    element={
+                      <Suspense fallback={<LoadingState />}>
+                        <ReportsPage />
+                      </Suspense>
+                    }
                   />
                   <Route path="/admin/profile" element={<ProfilePage />} />
                   <Route path="/admin/help" element={<HelpCenterPage />} />
