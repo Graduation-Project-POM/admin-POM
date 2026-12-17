@@ -6,6 +6,7 @@ import type {
   CreateContestResult,
   ContestLeaderboardEntry,
 } from "../types/contest";
+import { idempotencyHeaders } from "../utils/idempotency";
 
 const BASE = "/Contest";
 
@@ -40,8 +41,8 @@ export const contestService = {
     return data;
   },
 
-  create: async (input: CreateContestInput): Promise<CreateContestResult> => {
-    const { data } = await api.post<CreateContestResult>(BASE, input);
+  create: async (input: CreateContestInput, idempotencyKey?: string): Promise<CreateContestResult> => {
+    const { data } = await api.post<CreateContestResult>(BASE, input, idempotencyHeaders(idempotencyKey));
     return data;
   },
 

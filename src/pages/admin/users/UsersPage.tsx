@@ -23,6 +23,7 @@ import { DisplayError, getApiErrorCode, getApiErrorMessage } from "../../../util
 import { notify } from "../../../components/common/notifications";
 import { neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
+import { deleteWithRetry } from "../../../utils/idempotency";
 
 type User = {
   id: string;
@@ -148,10 +149,12 @@ export const AdminUsersPage = () => {
   // admin sees exactly which accounts were not deleted and why.
   const removeUsers = async (ids: string[]) => {
     const failures: DeleteFailure[] = [];
+    let alreadyDeleted = 0;
     for (const id of ids) {
       const userId = Number(id);
       try {
-        await deleteUser(userId);
+        // A retry of an unanswered deletion that finds the user gone counts as deleted ("already deleted").
+        if ((await deleteWithRetry("user", userId, () => deleteUser(userId))) === "alreadyDeleted") alreadyDeleted++;
       } catch (err: unknown) {
         const user = rawUsers.find((u) => u.id === userId);
         failures.push({
@@ -166,7 +169,8 @@ export const AdminUsersPage = () => {
     const deleted = ids.length - failures.length;
     // Refresh only when something changed.
     if (deleted > 0) {
-      notify.success(t("admin.users.notify.deleted", { count: deleted }));
+      if (deleted > alreadyDeleted) notify.success(t("admin.users.notify.deleted", { count: deleted - alreadyDeleted }));
+      if (alreadyDeleted > 0) notify.info(t("operation.alreadyDeleted"));
       void loadUsers();
     }
 

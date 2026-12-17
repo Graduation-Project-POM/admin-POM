@@ -7,6 +7,7 @@ import type {
   GroupStudent,
   GroupContest,
 } from "../types/group";
+import { idempotencyHeaders } from "../utils/idempotency";
 
 
 const BASE = "/Group";
@@ -38,10 +39,12 @@ export const groupService = {
     return data;
   },
 
-  create: async (input: CreateGroupInput) => {
+  /** `idempotencyKey`: makes a retry of the same create safe (see utils/idempotency). */
+  create: async (input: CreateGroupInput, idempotencyKey?: string) => {
     const { data } = await api.post<{ message: string; groupId: number }>(
       BASE,
       input,
+      idempotencyHeaders(idempotencyKey),
     );
     return data;
   },

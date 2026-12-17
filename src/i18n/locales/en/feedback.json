@@ -12,5 +12,10 @@
         "deleted_other": "{{count}} users deleted."
       }
     }
+  },
+  "operation": {
+    "unknownOutcome": "No answer arrived from the server, so this may already have been saved. Trying again is safe: it will not be saved twice.",
+    "unconfirmed": "An earlier attempt from {{time}} could not be confirmed. Check the list to see whether it was saved, then try again if needed.",
+    "alreadyDeleted": "This item had already been deleted."
   }
 }

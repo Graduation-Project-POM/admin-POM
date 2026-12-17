@@ -46,6 +46,7 @@ import type { UpdateContestInput } from '../../../types/contest';
 import { brand, neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 import { notify } from '../../../components/common/notifications';
+import { deleteWithRetry, withIdempotency } from '../../../utils/idempotency';
 
 const toIso = (value: string): string => {
   const d = new Date(value);
@@ -380,12 +381,14 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
             // Two requests (create, then attach). No duplicate is left behind on a retry,
             // even when removing the unattached problem fails (see createThenAttach).
             await createThenAttach(strandedProblem, {
+                // Retry-safe create: after an unanswered attempt the same key returns the original problem id.
                 create: () =>
-                    problemsService.create({
-                        ...fields,
-                        solution: form.description || form.title,
-                        isBankVisible: false,         // Req 1: group/contest-scoped
-                    }),
+                    withIdempotency(`group-details-problem:${selectedContest.id}`, (key) =>
+                        problemsService.create({
+                            ...fields,
+                            solution: form.description || form.title,
+                            isBankVisible: false,         // Req 1: group/contest-scoped
+                        }, key)),
                 update: (id) => problemsService.update(id, fields),
                 attach: (id) =>
                     contestService.update(Number(selectedContest.id), {
@@ -513,7 +516,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
             const startAt = toIso(newContest.startDate);
             const endAt = toIso(newContest.endDate);
             // The backend links the contest to this group atomically on create.
-            await contestService.create({
+            // Retry-safe: an unanswered attempt is retried with the same key (no duplicate contest).
+            await withIdempotency(`group-contest-create:${group.id}`, (key) => contestService.create({
                 title: newContest.title,
                 description: '',
                 status: getContestStatusNumber(startAt, endAt),
@@ -522,7 +526,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                 endAt,
                 problemIds: [],
                 groupId: Number(group.id),
-            });
+            }, key), { onAlreadySaved: () => void loadGroupData() });
         } catch (err) {
             throw toDisplayError(err, t('group.details.createContestFailed', 'Failed to create contest'));
         }
@@ -549,13 +553,15 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
             title: t('group.details.deleteContestTitle'),
             message: t('group.details.deleteContestMessage'),
             onConfirm: async () => {
+                let outcome: 'deleted' | 'alreadyDeleted';
                 try {
-                    await contestService.remove(Number(id));
+                    outcome = await deleteWithRetry('contest', id, () => contestService.remove(Number(id)));
                 } catch (err) {
                     throw toDisplayError(err, t('contest.errors.deleteFailed', 'Failed to archive contest'));
                 }
                 setContests(prev => prev.filter(c => c.id !== id));
-                notify.success(t('group.notify.contestArchived'));
+                notify[outcome === 'alreadyDeleted' ? 'info' : 'success'](
+                    outcome === 'alreadyDeleted' ? t('operation.alreadyDeleted') : t('group.notify.contestArchived'));
             }
         });
     };

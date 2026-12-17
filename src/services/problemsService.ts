@@ -6,6 +6,7 @@ import type {
   ProblemDetail,
   Difficulty,
 } from "../types/problem";
+import { idempotencyHeaders } from "../utils/idempotency";
 
 const BASE = "/api/Problems";
 export interface ProblemSubmission {
@@ -25,8 +26,8 @@ export interface ProblemSubmission {
 }
 
 export const problemsService = {
-  create: async (input: CreateProblemInput): Promise<number> => {
-    const { data } = await api.post<{ problemId: number }>(BASE, input);
+  create: async (input: CreateProblemInput, idempotencyKey?: string): Promise<number> => {
+    const { data } = await api.post<{ problemId: number }>(BASE, input, idempotencyHeaders(idempotencyKey));
     return Number(data.problemId);
   },
 
@@ -69,8 +70,9 @@ export const problemsService = {
   submitSolution: async (
     problemId: number,
     body: { contestId: number; solutionText?: string; photoFileKey?: string },
+    idempotencyKey?: string,
   ): Promise<void> => {
-    await api.post(`${BASE}/${problemId}/submit`, body);
+    await api.post(`${BASE}/${problemId}/submit`, body, idempotencyHeaders(idempotencyKey));
   },
 
   // With contestId: only that contest's submissions to the problem.

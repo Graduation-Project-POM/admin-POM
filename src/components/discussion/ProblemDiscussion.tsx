@@ -15,6 +15,7 @@ import {
 import { CommentComposer } from './CommentComposer';
 import { CommentCard } from './CommentCard';
 import { neutral } from '../../theme';
+import { deleteWithRetry, withIdempotency } from '../../utils/idempotency';
 
 interface ProblemDiscussionProps {
   problemId: number;
@@ -73,7 +74,7 @@ export const ProblemDiscussion = ({ problemId }: ProblemDiscussionProps) => {
   const run = async (
     action: () => Promise<unknown>,
     fallbackKey: string,
-    successKey: string,
+    successKey: string | (() => string | null),
     jumpToLastPage = false,
   ) => {
     try {
@@ -81,7 +82,8 @@ export const ProblemDiscussion = ({ problemId }: ProblemDiscussionProps) => {
     } catch (err: unknown) {
       throw toDisplayError(err, t(fallbackKey));
     }
-    notify.success(t(successKey));
+    const key = typeof successKey === 'function' ? successKey() : successKey;
+    if (key) notify.success(t(key));
     try {
       const updated = await getDiscussion(problemId);
       setComments(updated);
@@ -94,7 +96,8 @@ export const ProblemDiscussion = ({ problemId }: ProblemDiscussionProps) => {
 
   const handlePost = (body: string, photo: string | null) =>
     run(
-      () => addComment(problemId, { body: body || undefined, photoFileKey: photo ?? undefined }),
+      // Retry-safe: an unanswered attempt is retried with the same key (one message, not two).
+      () => withIdempotency(`comment:${problemId}:root`, (key) => addComment(problemId, { body: body || undefined, photoFileKey: photo ?? undefined }, key)),
       'discussion.postError',
       'discussion.notify.posted',
       true,
@@ -103,11 +106,11 @@ export const ProblemDiscussion = ({ problemId }: ProblemDiscussionProps) => {
   const handleReply = (parentId: number, body: string, photo: string | null) =>
     run(
       () =>
-        addComment(problemId, {
+        withIdempotency(`comment:${problemId}:${parentId}`, (key) => addComment(problemId, {
           body: body || undefined,
           photoFileKey: photo ?? undefined,
           parentCommentId: parentId,
-        }),
+        }, key)),
       'discussion.postError',
       'discussion.notify.replied',
     );
@@ -119,12 +122,18 @@ export const ProblemDiscussion = ({ problemId }: ProblemDiscussionProps) => {
       'discussion.notify.edited',
     );
 
-  const handleDelete = (commentId: number) =>
-    run(
-      () => deleteComment(commentId),
+  const handleDelete = (commentId: number) => {
+    let alreadyDeleted = false;
+    return run(
+      async () => {
+        // A retry of an unanswered deletion that finds the message gone counts as done.
+        alreadyDeleted = (await deleteWithRetry('comment', commentId, () => deleteComment(commentId))) === 'alreadyDeleted';
+        if (alreadyDeleted) notify.info(t('operation.alreadyDeleted'));
+      },
       'discussion.deleteError',
-      'discussion.notify.deleted',
+      () => (alreadyDeleted ? null : 'discussion.notify.deleted'),
     );
+  };
 
   return (
     <Box id="problem-discussion" sx={{ mt: 5, scrollMarginTop: 80 }}>

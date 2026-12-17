@@ -16,6 +16,7 @@ import type { ProblemExample } from '../../../types/problem';
 import { problemsService } from '../../../services/problemsService';
 import { createProblemVersion } from '../../../services/problemService';
 import { neutral, statusTone } from '../../../theme';
+import { withIdempotency } from '../../../utils/idempotency';
 
 export interface ProblemEditValues {
   id: number | string;
@@ -208,7 +209,8 @@ const EditProblem = ({
 
   const handleCreateVersion = async () => {
     if (!Number.isFinite(problemId)) return;
-    const result = await versionAction.run(() => createProblemVersion(problemId), {
+    // Retry-safe: an unanswered attempt returns the version created the first time (no second version).
+    const result = await versionAction.run(() => withIdempotency(`problem-version:${problemId}`, (key) => createProblemVersion(problemId, key)), {
       errorFallback: t('integrationProblem.protected.createVersionFailed'),
       success: (version) => t('integrationProblem.protected.versionCreated', { n: version.versionNumber }),
     });

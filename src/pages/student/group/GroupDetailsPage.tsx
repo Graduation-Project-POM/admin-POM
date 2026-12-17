@@ -45,6 +45,7 @@ import { UserProfile } from '../../common/profile/UserProfilePage';
 import { useNavigate } from 'react-router-dom';
 import { brand, neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
+import { withIdempotency } from '../../../utils/idempotency';
 
 // Under a problem's title: the submission date, or "Not Submitted" in red when
 // there's no submission (or no usable date), instead of "Invalid Date".
@@ -336,12 +337,15 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
     const contestId = selectedContest.id;
     const isUpdate = selectedProblem.status === 'submitted';
     const result = await runSubmit(
+      // Retry-safe: an unanswered attempt is answered with its original result (it is not
+      // re-submitted later, e.g. after the contest ended or the solution was graded).
       () =>
-        problemsService.submitSolution(Number(selectedProblem.id), {
-          contestId: Number(contestId),
-          solutionText: solutionText.trim() || undefined,
-          photoFileKey: solutionImage || undefined,
-        }),
+        withIdempotency(`contest-submit:${contestId}:${selectedProblem.id}`, (key) =>
+          problemsService.submitSolution(Number(selectedProblem.id), {
+            contestId: Number(contestId),
+            solutionText: solutionText.trim() || undefined,
+            photoFileKey: solutionImage || undefined,
+          }, key)),
       {
         errorFallback: t('student.groupDetails.submitFailed', 'Failed to submit solution'),
         success: isUpdate

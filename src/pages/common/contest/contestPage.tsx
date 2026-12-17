@@ -48,6 +48,7 @@ import { SolutionDetailModal } from "../../trainer/problems-solution/SolutionDet
 import { brand, neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 import { PageHeader } from '../../../components/common/shell';
+import { deleteWithRetry, withIdempotency } from "../../../utils/idempotency";
 
 interface Problem {
   id: string;
@@ -310,7 +311,8 @@ export const ContestsPage: React.FC = () => {
     };
     try {
       // The list refresh inside `create` never throws, so a failure here is the create itself.
-      await create(input);
+      // Retry-safe: an unanswered attempt is retried with the same key (no duplicate contest).
+      await withIdempotency("contest-create", (key) => create(input, key), { onAlreadySaved: () => void reload() });
     } catch (err) {
       throw toDisplayError(err, t("contest.errors.createFailed", "Failed to create contest"));
     }
@@ -334,10 +336,16 @@ export const ContestsPage: React.FC = () => {
       title: t("contest.confirm.deleteContestTitle"),
       message: t("contest.confirm.deleteContestMessage"),
       onConfirm: async () => {
+        let outcome: "deleted" | "alreadyDeleted";
         try {
-          await remove(Number(id));
+          outcome = await deleteWithRetry("contest", id, () => remove(Number(id)));
         } catch (err) {
           throw toDisplayError(err, t("contest.errors.deleteFailed", "Failed to delete contest"));
+        }
+        if (outcome === "alreadyDeleted") {
+          notify.info(t("operation.alreadyDeleted"));
+          void reload();
+          return;
         }
         notify.success(t("contest.notify.archived"));
       },
@@ -392,13 +400,15 @@ export const ContestsPage: React.FC = () => {
       // Two requests (create, then attach). No duplicate is left behind on a retry,
       // even when removing the unattached problem fails (see createThenAttach).
       const newId = await createThenAttach(strandedProblem, {
+        // Retry-safe create: after an unanswered attempt the same key returns the original problem id.
         create: () =>
-          problemsService.create({
-            ...fields,
-            solution: form.description || form.title,
-            isBankVisible: false,
-            isBankProblem: false,
-          }),
+          withIdempotency(`contest-problem:${selectedContestId}`, (key) =>
+            problemsService.create({
+              ...fields,
+              solution: form.description || form.title,
+              isBankVisible: false,
+              isBankProblem: false,
+            }, key)),
         update: (id) => problemsService.update(id, fields),
         attach: async (id) => {
           ids = [...contestProblemIds, id];

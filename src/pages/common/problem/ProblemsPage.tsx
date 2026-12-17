@@ -23,6 +23,7 @@ import { Button } from "../../../components/ui/button/Button";
 import { brand, neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 import { PageHeader } from '../../../components/common/shell';
+import { deleteWithRetry, withIdempotency } from "../../../utils/idempotency";
 
 const primaryColor = "#7A1E1E";
 
@@ -166,7 +167,8 @@ export const ProblemsPage = () => {
   }, [problems, difficultyFilter]);
 
   const handleCreate = async (data: ProblemFormValues) => {
-    await createProblem({
+    // Retry-safe: an unanswered attempt is retried with the same key (no duplicate problem).
+    await withIdempotency("bank-problem-create", (key) => createProblem({
       title: data.title,
       statement: data.description || undefined,
       constraints: data.constraints || null,
@@ -176,7 +178,7 @@ export const ProblemsPage = () => {
       isPublished: data.isPublished,
       photoFileKey: data.imageUrl || undefined,
       points: data.points,
-    });
+    }, key), { onAlreadySaved: () => void loadProblems() });
     notify.success(t("problem.notify.created"));
     // loadProblems never throws: a failed refresh is shown on the page, not as a failed create.
     void loadProblems();
@@ -202,11 +204,14 @@ export const ProblemsPage = () => {
   // reloaded; any failure keeps the confirmation dialog open (reason shown as
   // a toast) and a retry only repeats the deletions that failed.
   const removeProblems = async (ids: string[]) => {
-    const results = await Promise.allSettled(ids.map((id) => deleteProblem(Number(id))));
+    // A retry of an unanswered deletion that finds the problem gone counts as deleted ("already deleted").
+    const results = await Promise.allSettled(ids.map((id) => deleteWithRetry("problem", id, () => deleteProblem(Number(id)))));
     const failedIds = ids.filter((_, i) => results[i].status === "rejected");
     const deleted = ids.length - failedIds.length;
+    const alreadyDeleted = results.filter((r) => r.status === "fulfilled" && r.value === "alreadyDeleted").length;
     if (deleted > 0) {
-      notify.success(t("problem.notify.deleted", { count: deleted }));
+      if (deleted > alreadyDeleted) notify.success(t("problem.notify.deleted", { count: deleted - alreadyDeleted }));
+      if (alreadyDeleted > 0) notify.info(t("operation.alreadyDeleted"));
       void loadProblems();
     }
     const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");

@@ -26,6 +26,7 @@ import { ErrorState } from '../../../components/common/states';
 import { notify } from '../../../components/common/notifications';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { brand, neutral } from '../../../theme';
+import { deleteWithRetry } from '../../../utils/idempotency';
 
 interface MembersProps {
   open: boolean;
@@ -91,12 +92,14 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
   // Runs from the confirmation dialog, which stays open and toasts a failure.
   const handleRemove = async (studentId: number) => {
     if (!group) return;
+    let outcome: 'deleted' | 'alreadyDeleted';
     try {
-      await groupService.removeStudent(Number(group.id), studentId);
+      outcome = await deleteWithRetry('group-member', `${group.id}:${studentId}`, () => groupService.removeStudent(Number(group.id), studentId));
     } catch (err) {
       throw toDisplayError(err, t('group.members.removeFailed', 'Failed to remove member'));
     }
-    notify.success(t('group.notify.memberRemoved'));
+    if (outcome === 'alreadyDeleted') notify.info(t('operation.alreadyDeleted'));
+    else notify.success(t('group.notify.memberRemoved'));
     void loadData();
     onMembersChanged?.();
   };

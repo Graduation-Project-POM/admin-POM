@@ -1,4 +1,5 @@
 import { api } from "./authService";
+import { idempotencyHeaders } from "../utils/idempotency";
 
 export interface ProblemExample {
   input: string;
@@ -44,8 +45,8 @@ export interface ProblemVersion {
 }
 
 /** Creates a new (draft) version of a protected problem. */
-export const createProblemVersion = async (id: number): Promise<ProblemVersion> => {
-  const response = await api.post<ProblemVersion>(`/api/Problems/${id}/versions`);
+export const createProblemVersion = async (id: number, idempotencyKey?: string): Promise<ProblemVersion> => {
+  const response = await api.post<ProblemVersion>(`/api/Problems/${id}/versions`, undefined, idempotencyHeaders(idempotencyKey));
   return response.data;
 };
 
@@ -95,8 +96,8 @@ export const getProblemById = async (id: number): Promise<BackendProblem> => {
   return response.data;
 };
 
-export const createProblem = async (data: CreateProblemPayload) => {
-  const response = await api.post(BASE, data);
+export const createProblem = async (data: CreateProblemPayload, idempotencyKey?: string) => {
+  const response = await api.post(BASE, data, idempotencyHeaders(idempotencyKey));
   return response.data;
 };
 
@@ -120,8 +121,9 @@ export interface SubmitSolutionPayload {
 export const submitSolution = async (
   problemId: number,
   data: SubmitSolutionPayload,
+  idempotencyKey?: string,
 ) => {
-  const response = await api.post(`${BASE}/${problemId}/bank-submit`, data);
+  const response = await api.post(`${BASE}/${problemId}/bank-submit`, data, idempotencyHeaders(idempotencyKey));
   return response.data;
 };
 

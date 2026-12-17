@@ -1,4 +1,5 @@
 import { api } from "./authService";
+import { idempotencyHeaders } from "../utils/idempotency";
 
 export interface ProblemComment {
   id: number;
@@ -41,10 +42,12 @@ export const getDiscussion = async (
 export const addComment = async (
   problemId: number,
   data: CreateCommentPayload,
+  idempotencyKey?: string,
 ): Promise<ProblemComment> => {
   const response = await api.post<ProblemComment>(
     `${BASE}/${problemId}/discussion`,
     data,
+    idempotencyHeaders(idempotencyKey),
   );
   return response.data;
 };

@@ -29,6 +29,7 @@ import { notify } from "../../../components/common/notifications";
 import { brand, neutral } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 import { notifyApprovalsChanged } from "../../../hooks/usePendingApprovals";
+import { deleteWithRetry } from "../../../utils/idempotency";
 
 type ConfirmState = {
   open: boolean;
@@ -101,7 +102,8 @@ export const AdminApprovalsPage = () => {
     const failures: RemoveFailure[] = [];
     for (const userId of userIds) {
       try {
-        await approvalService.remove(userId);
+        // A retry of an unanswered removal that finds the account gone has done its job.
+        await deleteWithRetry("user", userId, () => approvalService.remove(userId));
       } catch (err) {
         const request = requests.find((r) => r.userId === userId);
         const failure: RemoveFailure = {

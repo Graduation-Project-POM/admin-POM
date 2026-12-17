@@ -80,6 +80,9 @@
     "fieldInvalid": "This value is not valid.",
     "retryAfter": "Please try again in {{seconds}} seconds.",
     "serverUnreachable": "Cannot reach the server. Please check your connection and try again.",
-    "validationSummary": "Some fields need your attention. Please correct them and try again."
+    "validationSummary": "Some fields need your attention. Please correct them and try again.",
+    "IDEMPOTENCY_KEY_REUSED": "Your earlier attempt was already saved, so the changed details were not saved. Check the list before trying again.",
+    "REQUEST_IN_PROGRESS": "Your earlier request is still being processed. Please wait a moment and try again.",
+    "INVALID_IDEMPOTENCY_KEY": "The request could not be processed. Please try again."
   }
 }

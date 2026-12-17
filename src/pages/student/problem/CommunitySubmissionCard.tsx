@@ -14,6 +14,7 @@ import {
   type Submission,
 } from '../../../services/problemService';
 import { brand, neutral, statusTone } from '../../../theme';
+import { deleteWithRetry } from '../../../utils/idempotency';
 
 const initials = (name: string) =>
   name.trim().split(/\s+/).map((n) => n[0]).join('').slice(0, 2).toUpperCase() || '?';
@@ -56,14 +57,17 @@ export const CommunitySubmissionCard = ({ submission, source, onChanged, onMedia
   // Errors are re-thrown: the confirmation dialog stays open and shows them once.
   const onConfirmDelete = async () => {
     setBusy(true);
+    let outcome: 'deleted' | 'alreadyDeleted';
     try {
-      await (source === 'bank' ? deleteBankSubmission(submission.id) : deleteContestSubmission(submission.id));
+      outcome = await deleteWithRetry(`${source}-submission`, submission.id, () =>
+        source === 'bank' ? deleteBankSubmission(submission.id) : deleteContestSubmission(submission.id));
     } catch (err) {
       throw toDisplayError(err, t('student.problemDetails.deleteError'));
     } finally {
       setBusy(false);
     }
-    notify.success(t('student.problemDetails.notify.deleted'));
+    if (outcome === 'alreadyDeleted') notify.info(t('operation.alreadyDeleted'));
+    else notify.success(t('student.problemDetails.notify.deleted'));
     onChanged?.();
   };
 

@@ -14,6 +14,7 @@ import {
 import { problemsService } from '../../../services/problemsService';
 import { resolveMediaUrl, checkImageFile, IMAGE_ACCEPT } from '../../../utils/media';
 import { brand, neutral, statusTone } from '../../../theme';
+import { withIdempotency } from '../../../utils/idempotency';
 
 interface SubmitSolutionModalProps {
   open: boolean;
@@ -79,12 +80,14 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
     }
     setError(null);
     const result = await runSubmit(
+      // Retry-safe: an unanswered attempt is retried with the same key (one submission, not two).
       () =>
-        submitSolution(problem.id, {
-          solutionText: solutionText.trim() || undefined,
-          photoFileKey: solutionImage || undefined,
-          saveAsDraft: saveAsDraft || undefined,
-        }),
+        withIdempotency(`bank-submit:${problem.id}`, (key) =>
+          submitSolution(problem.id, {
+            solutionText: solutionText.trim() || undefined,
+            photoFileKey: solutionImage || undefined,
+            saveAsDraft: saveAsDraft || undefined,
+          }, key)),
       {
         errorFallback: t('student.problems.submit.error'),
         success: saveAsDraft

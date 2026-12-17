@@ -28,6 +28,7 @@ import type { Group } from '../../../types/group';
 import { neutral } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 import { PageHeader } from '../../../components/common/shell';
+import { deleteWithRetry, withIdempotency } from '../../../utils/idempotency';
 
 const toGroupData = (g: Group): GroupData => ({
   id: String(g.id),
@@ -95,7 +96,9 @@ export const GroupsPage: React.FC = () => {
       // is removed so the dialog can be corrected and submitted again; if that
       // removal fails, the retry reuses the group instead of creating a duplicate.
       await createThenAttach(strandedGroup, {
-        create: async () => (await groupService.create(details)).groupId,
+        // Retry-safe: after an unanswered attempt the same key returns the original group.
+        create: async () =>
+          (await withIdempotency('group-create', (key) => groupService.create(details, key), { onAlreadySaved: () => void reload() })).groupId,
         update: (id) => groupService.update(id, { ...details, trainerId: details.trainerId || undefined }),
         attach: async (id) => {
           if (newGroup.studentIds?.length) await groupService.addStudents(id, newGroup.studentIds);
@@ -141,10 +144,16 @@ export const GroupsPage: React.FC = () => {
 
   const handleConfirmDelete = async () => {
     const id = confirmConfig.id;
+    let outcome: 'deleted' | 'alreadyDeleted';
     try {
-      await remove(Number(id));
+      outcome = await deleteWithRetry('group', id, () => remove(Number(id)));
     } catch (err) {
       throw toDisplayError(err, t('group.errors.deleteFailed', 'Failed to delete group'));
+    }
+    if (outcome === 'alreadyDeleted') {
+      notify.info(t('operation.alreadyDeleted'));
+      void reload();
+      return;
     }
     notify.success(t('group.notify.deleted'));
   };

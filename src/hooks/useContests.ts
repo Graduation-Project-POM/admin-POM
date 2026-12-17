@@ -32,8 +32,8 @@ export function useContests() {
   // create/update refresh the list afterwards; `reload` never throws, so a
   // rejection from them always means the change itself failed.
   const create = useCallback(
-    async (input: CreateContestInput) => {
-      await contestService.create(input);
+    async (input: CreateContestInput, idempotencyKey?: string) => {
+      await contestService.create(input, idempotencyKey);
       await reload();
     },
     [reload],
