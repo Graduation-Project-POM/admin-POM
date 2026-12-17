@@ -6,8 +6,8 @@ import { dismissNotification, useNotifications, type Notification } from "./noti
 
 /**
  * Renders the toast stack. Sits above dialogs (theme snackbar layer, which is
- * above the modal layer), at the bottom on the reading end side: right in
- * English, left in Arabic (the RTL style cache mirrors `right`).
+ * above the modal layer), at the top centre, so it never covers a dialog's
+ * action buttons (the same in English and Arabic).
  *
  * The portal is only mounted while something is showing. A dialog marks the
  * page's other top-level nodes aria-hidden when it opens; a toast portal added
@@ -23,9 +23,10 @@ export const NotificationHost = () => {
       <Box
         sx={{
           position: "fixed",
-          bottom: { xs: 12, sm: 24 },
-          right: { xs: 12, sm: 24 },
-          left: { xs: 12, sm: "auto" },
+          top: { xs: 12, sm: 24 },
+          right: 12,
+          left: 12,
+          mx: "auto",
           zIndex: theme.zIndex.snackbar + 10,
           display: "flex",
           flexDirection: "column",
@@ -44,7 +45,7 @@ export const NotificationHost = () => {
 };
 
 const Toast = ({ item }: { item: Notification }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [hovered, setHovered] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
@@ -56,10 +57,8 @@ const Toast = ({ item }: { item: Notification }) => {
     return () => window.clearTimeout(timer.current);
   }, [item.id, item.duration, item.bump, hovered]);
 
-  const isRtl = i18n.dir() === "rtl";
-
   return (
-    <Slide in direction={isRtl ? "right" : "left"} appear>
+    <Slide in direction="down" appear>
       <Alert
         severity={item.severity}
         variant="filled"
