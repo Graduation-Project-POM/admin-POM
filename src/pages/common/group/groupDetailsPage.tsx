@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { createThenAttach, discardStranded, useStranded } from '../../../utils/createThenAttach';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -44,6 +45,7 @@ import { resolveContestStatus, getContestStatusNumber } from '../../../utils/con
 import type { UpdateContestInput } from '../../../types/contest';
 import { brand, neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
+import { notify } from '../../../components/common/notifications';
 
 const toIso = (value: string): string => {
   const d = new Date(value);
@@ -197,7 +199,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
             return subs;
         } catch (err) {
             setSubmissions([]);
-            setTabsError(getApiErrorMessage(err, t('group.details.loadSubmissionsFailed', 'Failed to load submissions')));
+            // Shown over the submissions dialog (the page's error area is not visible there).
+            notify.apiError(err, t('group.details.loadSubmissionsFailed', 'Failed to load submissions'));
             return [];
         } finally {
             setSubmissionsLoading(false);
@@ -211,19 +214,21 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                 score,
                 feedback: feedback.trim() || undefined,
             });
-            setIsSolutionModalOpen(false);
-            if (selectedProblemForProgress) {
-                const pid = selectedProblemForProgress.id;
-                const subs = await loadSubmissions(Number(pid));
-                const stats = submissionStats(subs);
-                setContestProblems((prev) =>
-                    prev.map((p) => (p.id === pid ? { ...p, ...stats } : p)),
-                );
-            }
         } catch (err) {
             throw toDisplayError(err, t('group.details.gradeFailed', 'Failed to save mark'));
         } finally {
             setGradingSaving(false);
+        }
+        // Saved: close the dialog, then refresh (a failed refresh is reported on its own).
+        notify.success(t('group.notify.markSaved'));
+        setIsSolutionModalOpen(false);
+        if (selectedProblemForProgress) {
+            const pid = selectedProblemForProgress.id;
+            const subs = await loadSubmissions(Number(pid));
+            const stats = submissionStats(subs);
+            setContestProblems((prev) =>
+                prev.map((p) => (p.id === pid ? { ...p, ...stats } : p)),
+            );
         }
     };
 
@@ -231,7 +236,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
         open: boolean;
         title: string;
         message: string;
-        onConfirm: () => void;
+        onConfirm: () => void | Promise<unknown>;
         confirmLabel?: string;
         cancelLabel?: string;
     }>({
@@ -347,36 +352,52 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
         } catch (err) {
             setContestProblemIds([]);
             setContestProblems([]);
-            setTabsError(getApiErrorMessage(err, t('group.details.loadProblemsFailed', 'Failed to load contest problems')));
+            // The problems view does not show the page's error area: use a toast.
+            notify.apiError(err, t('group.details.loadProblemsFailed', 'Failed to load contest problems'));
         }
     };
 
+    // A problem created for this form that could not be attached nor removed (reused on retry).
+    // Kept across a refresh; cleaned up on load or when leaving the page (see useStranded).
+    const strandedProblem = useStranded('group-details-problem', problemsService.remove);
     const handleCreateProblem = async (form: ProblemFormValues) => {
         if (!selectedContest) return;
         if (selectedContestEnded) throw new DisplayError(t('common.contestEnded', 'This contest has ended. Its problems can no longer be changed.'));
         // Checked before the problem is created, so no stray problem is left behind.
         if (selectedContestRunning || selectedContestCancelled) throw new DisplayError(t('contest.problems.addLocked'));
         try {
-            const newId = await problemsService.create({
+            const fields = {
                 title: form.title,
                 statement: form.description || '',
                 constraints: form.constraints || null,
                 examples: form.examples.length > 0 ? form.examples : null,
-                solution: form.description || form.title,
                 difficulty: DIFFICULTY_FROM_LABEL[form.difficulty] ?? 1,
                 topic: form.category || 'General',
                 photoFileKey: form.imageUrl || null,
                 isPublished: form.isPublished,
                 points: form.points,          // Req 3
-                isBankVisible: false,         // Req 1: group/contest-scoped
+            };
+            // Two requests (create, then attach). No duplicate is left behind on a retry,
+            // even when removing the unattached problem fails (see createThenAttach).
+            await createThenAttach(strandedProblem, {
+                create: () =>
+                    problemsService.create({
+                        ...fields,
+                        solution: form.description || form.title,
+                        isBankVisible: false,         // Req 1: group/contest-scoped
+                    }),
+                update: (id) => problemsService.update(id, fields),
+                attach: (id) =>
+                    contestService.update(Number(selectedContest.id), {
+                        problemIds: [...contestProblemIds, id],
+                    }),
+                remove: problemsService.remove,
             });
-            await contestService.update(Number(selectedContest.id), {
-                problemIds: [...contestProblemIds, newId],
-            });
-            await loadContestQuestions(selectedContest.id);
         } catch (err) {
             throw toDisplayError(err, t('group.details.addProblemFailed', 'Failed to add problem'));
         }
+        notify.success(t('group.notify.problemAdded'));
+        void loadContestQuestions(selectedContest.id);
     };
 
     const handleUpdateProblem = async (form: ProblemEditValues) => {
@@ -394,14 +415,19 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                 isPublished: form.isPublished,
                 points: form.points,          // Req 3/4
             });
-            await loadContestQuestions(selectedContest.id);
         } catch (err) {
             throw toDisplayError(err, t('group.details.updateProblemFailed', 'Failed to update problem'));
         }
+        notify.success(t('group.notify.problemUpdated'));
+        void loadContestQuestions(selectedContest.id);
     };
 
 
+    // One lookup at a time, so a double click doesn't open the form twice.
+    const openingProblem = useRef(false);
     const handleOpenEditProblem = async (row: GroupContestProblem) => {
+        if (openingProblem.current) return;
+        openingProblem.current = true;
         try {
             const detail = await problemsService.getById(Number(row.id));
             setSelectedProblem({
@@ -422,7 +448,9 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
             });
             setIsEditProblemOpen(true);
         } catch (err) {
-            setTabsError(getApiErrorMessage(err, t('group.details.loadProblemFailed', 'Failed to load problem')));
+            notify.apiError(err, t('group.details.loadProblemFailed', 'Failed to load problem'));
+        } finally {
+            openingProblem.current = false;
         }
     };
 
@@ -437,10 +465,11 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                 try {
                     const ids = contestProblemIds.filter((x) => x !== Number(id));
                     await contestService.update(Number(selectedContest.id), { problemIds: ids });
-                    await loadContestQuestions(selectedContest.id);
                 } catch (err) {
                     throw toDisplayError(err, t('group.details.removeProblemFailed', 'Failed to remove problem'));
                 }
+                notify.success(t('group.notify.problemRemoved'));
+                void loadContestQuestions(selectedContest.id);
             }
         });
     };
@@ -457,10 +486,11 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                     const numIds = ids.map(Number);
                     const remaining = contestProblemIds.filter((x) => !numIds.includes(x));
                     await contestService.update(Number(selectedContest.id), { problemIds: remaining });
-                    await loadContestQuestions(selectedContest.id);
                 } catch (err) {
                     throw toDisplayError(err, t('group.details.removeProblemsFailed', 'Failed to remove problems'));
                 }
+                notify.success(t('group.notify.problemsRemoved', { count: ids.length }));
+                void loadContestQuestions(selectedContest.id);
             }
         });
     };
@@ -479,7 +509,6 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
 
     const handleCreateContest = async (newContest: ContestData) => {
         if (!group) return;
-        setTabsError(null);
         try {
             const startAt = toIso(newContest.startDate);
             const endAt = toIso(newContest.endDate);
@@ -494,22 +523,23 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                 problemIds: [],
                 groupId: Number(group.id),
             });
-            await loadGroupData();
         } catch (err) {
             throw toDisplayError(err, t('group.details.createContestFailed', 'Failed to create contest'));
         }
+        notify.success(t('group.notify.contestCreated'));
+        void loadGroupData();
     };
 
     // Only the fields that changed are sent (see EditContest), so a running
     // contest never receives a locked field.
     const handleUpdateContest = async (updated: ContestData, changes: UpdateContestInput) => {
-        setTabsError(null);
         try {
             await contestService.update(Number(updated.id), changes);
-            await loadGroupData();
         } catch (err) {
             throw toDisplayError(err, t('group.details.updateContestFailed', 'Failed to update contest'));
         }
+        notify.success(t('group.notify.contestUpdated'));
+        void loadGroupData();
     };
     // A contest can't be taken out of its group; it is archived instead
     // (DELETE /Contest/{id} keeps it with all its results).
@@ -521,10 +551,11 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
             onConfirm: async () => {
                 try {
                     await contestService.remove(Number(id));
-                    setContests(prev => prev.filter(c => c.id !== id));
                 } catch (err) {
                     throw toDisplayError(err, t('contest.errors.deleteFailed', 'Failed to archive contest'));
                 }
+                setContests(prev => prev.filter(c => c.id !== id));
+                notify.success(t('group.notify.contestArchived'));
             }
         });
     };
@@ -543,7 +574,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                 } catch (err) {
                     throw toDisplayError(err, t('contest.cancel.failed'));
                 }
-                await loadGroupData();
+                notify.success(t('group.notify.contestCancelled'));
+                void loadGroupData();
             }
         });
     };
@@ -663,7 +695,10 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
 
                 <CreateProblem
                     open={isCreateProblemOpen}
-                    onClose={() => setIsCreateProblemOpen(false)}
+                    onClose={() => {
+                        setIsCreateProblemOpen(false);
+                        discardStranded(strandedProblem, problemsService.remove);
+                    }}
                     onSave={handleCreateProblem}
                     requireStatus={false}
                 />
@@ -768,8 +803,17 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group = mock
                 </Box>
             </HeaderSection>
 
+            {/* Loading the group's tabs failed: shown in place, with a retry. */}
             {tabsError && (
-                <ErrorState message={tabsError} onClose={() => setTabsError(null)} />
+                <ErrorState
+                    message={tabsError}
+                    onClose={() => setTabsError(null)}
+                    action={
+                        <Button variantType="ghost" type="button" onClick={() => void loadGroupData()}>
+                            {t('common.retry')}
+                        </Button>
+                    }
+                />
             )}
 
             <Paper elevation={0} sx={{ borderRadius: '16px', overflow: 'hidden', border: `1px solid ${neutral[200]}`, bgcolor: neutral[0] }}>

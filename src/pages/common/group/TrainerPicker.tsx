@@ -26,13 +26,16 @@ interface TrainerPickerProps {
   trainers: TrainerOption[];
   trainerId: number | '';
   onChange: (trainerId: number | '') => void;
+  /** Validation message shown under the field. */
+  error?: string;
+  onBlur?: () => void;
 }
 
 // Searchable trainer picker shared by the create and edit group forms. The caller passes
 // the choices: active trainers, plus (edit form) the group's current trainer even when
 // deactivated, so the current assignment stays visible. A deactivated trainer is labelled
 // and cannot be chosen as a new assignment.
-export const TrainerPicker = ({ trainers, trainerId, onChange }: TrainerPickerProps) => {
+export const TrainerPicker = ({ trainers, trainerId, onChange, error, onBlur }: TrainerPickerProps) => {
   const { t } = useTranslation();
   const label = (tr: TrainerOption) =>
     tr.isActive ? tr.name : `${tr.name} (${t('group.create.trainerDeactivated', 'deactivated')})`;
@@ -40,8 +43,11 @@ export const TrainerPicker = ({ trainers, trainerId, onChange }: TrainerPickerPr
   return (
     <Box>
       <Autocomplete
+        // `field-<name>` so a failed submit can move focus here.
+        id="field-trainerId"
         size="small"
         options={trainers}
+        onBlur={onBlur}
         value={current}
         onChange={(_, value) => onChange(value ? value.id : '')}
         getOptionLabel={label}
@@ -92,6 +98,8 @@ export const TrainerPicker = ({ trainers, trainerId, onChange }: TrainerPickerPr
               {...params}
               label={t('group.create.assignTrainer')}
               placeholder={t('group.create.selectTrainer', 'Select a trainer...')}
+              error={!!error}
+              helperText={error}
               slotProps={{
                 ...params.slotProps,
                 input: {

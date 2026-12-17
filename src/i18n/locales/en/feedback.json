@@ -1,0 +1,16 @@
+{
+  "common": {
+    "retry": "Retry",
+    "saving": "Saving..."
+  },
+  "admin": {
+    "users": {
+      "notify": {
+        "created": "User created.",
+        "updated": "User updated.",
+        "deleted_one": "1 user deleted.",
+        "deleted_other": "{{count}} users deleted."
+      }
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "contest": {
+    "fields": {
+      "groupRequired": "Please choose a group."
+    },
+    "validation": {
+      "titleRequired": "Enter the contest title.",
+      "startRequired": "Choose the start date and time.",
+      "endRequired": "Choose the end date and time."
+    },
+    "errors": {
+      "loadFailed": "Failed to load contests.",
+      "loadGroupsFailed": "Failed to load the groups list."
+    },
+    "notify": {
+      "created": "Contest created.",
+      "updated": "Contest updated.",
+      "archived": "Contest archived.",
+      "cancelled": "Contest cancelled.",
+      "problemAdded": "Problem added to the contest.",
+      "problemUpdated": "Problem updated.",
+      "problemsRemoved_one": "1 problem removed from the contest.",
+      "problemsRemoved_other": "{{count}} problems removed from the contest.",
+      "graded": "Grade saved."
+    }
+  },
+  "problem": {
+    "form": {
+      "loadError": "Failed to load the problem. Close the form and try again.",
+      "validation": {
+        "titleRequired": "Enter the problem title.",
+        "categoryRequired": "Enter the category.",
+        "pointsRange": "Points must be a whole number between 1 and 1000."
+      }
+    },
+    "notify": {
+      "created": "Problem created.",
+      "updated": "Problem updated.",
+      "deleted_one": "1 problem deleted.",
+      "deleted_other": "{{count}} problems deleted.",
+      "graded": "Grade saved."
+    },
+    "details": {
+      "feedbackPlaceholder": "Feedback (optional)"
+    }
+  },
+  "trainer": {
+    "solutionDetail": {
+      "gradeFailed": "Failed to save mark"
+    }
+  }
+}

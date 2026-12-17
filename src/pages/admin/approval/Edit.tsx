@@ -4,6 +4,7 @@ import { ModalWrapper } from "../../../components/common/modal/ModalWrapper";
 import { Button } from "../../../components/ui/button/Button";
 import { FormField } from "../../../components/ui/Forms/FormField";
 import { useTranslation } from "react-i18next";
+import { useAsyncAction } from "../../../hooks/useAsyncAction";
 
 interface TrainerRequestData {
   id: string;
@@ -18,7 +19,7 @@ interface EditTrainerRequestProps {
   open: boolean;
   onClose: () => void;
   trainer: TrainerRequestData | null;
-  onSave: (updatedTrainer: TrainerRequestData) => void;
+  onSave: (updatedTrainer: TrainerRequestData) => void | Promise<unknown>;
 }
 
 const EditTrainerRequest = ({
@@ -28,6 +29,7 @@ const EditTrainerRequest = ({
   onSave,
 }: EditTrainerRequestProps) => {
   const { t } = useTranslation();
+  const { run, pending } = useAsyncAction();
   const [formData, setFormData] = useState<TrainerRequestData>({
     id: "",
     name: "",
@@ -54,17 +56,27 @@ const EditTrainerRequest = ({
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Close only after the save is confirmed; on failure the form stays open
+  // with the entered values and the error is shown as a toast.
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSave(formData);
-    onClose();
+    if (pending) return;
+    const result = await run(async () => {
+      await onSave(formData);
+    }, { errorFallback: t("common.actionFailed", "Action failed") });
+    if (result.ok) onClose();
+  };
+
+  const handleClose = () => {
+    if (!pending) onClose();
   };
 
   return (
     <ModalWrapper
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title={t("admin.approvals.edit.title")}
+      busy={pending}
       maxWidth="sm"
     >
       <form onSubmit={handleSubmit}>
@@ -117,7 +129,7 @@ const EditTrainerRequest = ({
           />
         </Stack>
 
-        <Button sx={{ mt: 3 }} variantType="default" type="submit">
+        <Button sx={{ mt: 3 }} variantType="default" type="submit" loading={pending}>
             {t("admin.approvals.edit.saveChanges")}
         </Button>
       </form>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { createThenAttach, discardStranded, useStranded } from '../../../utils/createThenAttach';
 import { useTranslation } from 'react-i18next';
-import { Typography, InputAdornment, Stack, Alert, FormControlLabel, Switch } from '@mui/material';
+import { Typography, InputAdornment, Stack, FormControlLabel, Switch } from '@mui/material';
 import { Plus, Search } from 'lucide-react';
 import { GroupCard } from '../../../components/ui/card/GroupCard';
 import type { GroupData } from '../../../types/index';
@@ -21,6 +22,7 @@ import { GroupDetailsPage } from './groupDetailsPage';
 import { useGroups } from '../../../hooks/useGroups';
 import { groupService } from '../../../services/groupService';
 import { toDisplayError } from '../../../utils/apiError';
+import { notify } from '../../../components/common/notifications';
 import { useAuth } from '../../../services/AuthContext';
 import type { Group } from '../../../types/group';
 import { neutral } from '../../../theme';
@@ -47,7 +49,6 @@ export const GroupsPage: React.FC = () => {
   // Archived groups are hidden unless asked for.
   const [showArchived, setShowArchived] = useState(false);
   const { groups: apiGroups, loading, error, remove, reload } = useGroups(showArchived);
-  const [actionError, setActionError] = useState<string | null>(null);
   // A trainer only ever sees the groups they own (backend already enforces this;
   // this client-side filter mirrors it as defense-in-depth). Admins see all.
   const scopedGroups =
@@ -73,39 +74,43 @@ export const GroupsPage: React.FC = () => {
     id: '',
   });
 
+  // A group created by the create form whose members could not be added and which
+  // could not be removed either; reused on retry (see createThenAttach).
+  // Kept across a refresh; cleaned up on load or when leaving the page (see useStranded).
+  const strandedGroup = useStranded('group-create', groupService.remove);
   const handleCreate = async (newGroup: {
     title: string;
     description: string;
     trainerId: number;
     studentIds: number[];
   }) => {
-    setActionError(null);
     try {
-      const res = await groupService.create({
+      const details = {
         name: newGroup.title,
         description: newGroup.description,
         trainerId: Number(newGroup.trainerId) || 0,
+      };
+      // Creating a group and adding its members are two requests. When the members
+      // are refused (for example a deactivated student), the new, still-empty group
+      // is removed so the dialog can be corrected and submitted again; if that
+      // removal fails, the retry reuses the group instead of creating a duplicate.
+      await createThenAttach(strandedGroup, {
+        create: async () => (await groupService.create(details)).groupId,
+        update: (id) => groupService.update(id, { ...details, trainerId: details.trainerId || undefined }),
+        attach: async (id) => {
+          if (newGroup.studentIds?.length) await groupService.addStudents(id, newGroup.studentIds);
+        },
+        remove: groupService.remove,
       });
-      if (newGroup.studentIds?.length) {
-        try {
-          await groupService.addStudents(res.groupId, newGroup.studentIds);
-        } catch (addErr) {
-          // Creating a group and adding its members are two requests. When the
-          // members are refused (for example a deactivated student), remove the
-          // new, still-empty group so the dialog can be corrected and submitted
-          // again without leaving an empty duplicate behind.
-          await groupService.remove(res.groupId).catch(() => reload());
-          throw addErr;
-        }
-      }
-      await reload();
     } catch (err) {
       throw toDisplayError(err, t('group.errors.createFailed', 'Failed to create group'));
     }
+    // Saved. A failed refresh must not report the save as failed (a retry would duplicate it).
+    notify.success(t('group.notify.created'));
+    void reload();
   };
 
   const handleUpdate = async (updatedGroup: GroupData & { studentIds: number[]; trainerId?: number }) => {
-    setActionError(null);
     const id = Number(updatedGroup.id);
     try {
       await groupService.update(id, {
@@ -120,10 +125,14 @@ export const GroupsPage: React.FC = () => {
       const toRemove = currentIds.filter((x) => !selected.includes(x));
       if (toAdd.length) await groupService.addStudents(id, toAdd);
       await Promise.all(toRemove.map((x) => groupService.removeStudent(id, x)));
-      await reload();
     } catch (err) {
+      // Partly applied changes (e.g. details saved, a member refused) show up after the refresh;
+      // submitting again re-applies only what is still different.
+      void reload();
       throw toDisplayError(err, t('group.errors.updateFailed', 'Failed to update group'));
     }
+    notify.success(t('group.notify.updated'));
+    void reload();
   };
 
   const handleDeleteClick = (id: string) => {
@@ -137,6 +146,7 @@ export const GroupsPage: React.FC = () => {
     } catch (err) {
       throw toDisplayError(err, t('group.errors.deleteFailed', 'Failed to delete group'));
     }
+    notify.success(t('group.notify.deleted'));
   };
 
   const [archiveId, setArchiveId] = useState<string | null>(null);
@@ -149,7 +159,8 @@ export const GroupsPage: React.FC = () => {
     } catch (err) {
       throw toDisplayError(err, t('group.archive.failed'));
     }
-    await reload();
+    notify.success(t('group.notify.archived'));
+    void reload();
   };
 
   const handleViewGroupDetails = (id: string) => {
@@ -226,14 +237,18 @@ export const GroupsPage: React.FC = () => {
         </Stack>
       </SearchWrapper>
 
-      {actionError && (
-        <ErrorState message={actionError} onClose={() => setActionError(null)} />
-      )}
-
       {loading ? (
         <LoadingState />
       ) : error ? (
-        <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>
+        // Loading the list failed: nothing to show, so say so in place, with a retry.
+        <ErrorState
+          message={error}
+          action={
+            <Button variantType="ghost" type="button" onClick={() => void reload()}>
+              {t('common.retry')}
+            </Button>
+          }
+        />
       ) : filteredGroups.length === 0 ? (
         <EmptyStateWrapper>
           <Typography variant="body1" sx={{ color: neutral[400], fontWeight: 600 }}>
@@ -265,8 +280,11 @@ export const GroupsPage: React.FC = () => {
       )}
 
       <CreateGroups 
-        open={isCreateOpen} 
-        onClose={() => setIsCreateOpen(false)} 
+        open={isCreateOpen}
+        onClose={() => {
+          setIsCreateOpen(false);
+          discardStranded(strandedGroup, groupService.remove);
+        }}
         onSave={handleCreate} 
       />
 

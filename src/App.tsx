@@ -41,6 +41,7 @@ import AccountSettingsPage from "./pages/common/settings/AccountSettingsPage";
 import { CHANGE_PASSWORD_PATH } from "./services/authService";
 import { AuthProvider, useAuth } from "./services/AuthContext";
 import { DirectionProvider } from "./providers/DirectionProvider";
+import { NotificationHost } from "./components/common/notifications";
 
 // Defined at module level: a component declared inside App would be a new type on every
 // render of App, so each auth update would remount (and reset) the whole page below it.
@@ -197,6 +198,7 @@ function App() {
         <Router>
           <AppRoutes />
         </Router>
+        <NotificationHost />
       </AuthProvider>
     </DirectionProvider>
   );

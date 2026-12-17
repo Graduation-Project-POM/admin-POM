@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Box, Alert, Switch } from "@mui/material";
 import { ModalWrapper } from "../../../components/common/modal/ModalWrapper";
 import { Button } from "../../../components/ui/button/Button";
@@ -6,7 +6,9 @@ import { FormField } from "../../../components/ui/Forms/FormField";
 import { Label } from "../../../components/ui/label/Label";
 import { useTranslation } from "react-i18next";
 import { createUser, getUserById, roleNameToId, type BackendUser, type CreateUserResponse } from "../../../services/userService";
-import { getApiErrorCode, getApiErrorMessage } from "../../../utils/apiError";
+import { useAsyncAction } from "../../../hooks/useAsyncAction";
+import { useFormValidation, type ValidationRules } from "../../../hooks/useFormValidation";
+import { notify } from "../../../components/common/notifications";
 import { isPhoneTaken, normalizePhone } from "../../../utils/phone";
 import { brand } from '../../../theme';
 
@@ -53,14 +55,14 @@ const initialFormData: UserFormData = {
   isActive: true,
 };
 
-type FieldErrors = Partial<Record<keyof UserFormData, string>>;
+const FORM_FIELDS = Object.keys(initialFormData) as (keyof UserFormData)[];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_RE = /^[+0-9][0-9\s\-()]{6,}$/;
 
 const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModalProps) => {
   const { t } = useTranslation();
   const [formData, setFormData] = useState<UserFormData>(initialFormData);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [errors, setErrors] = useState<FieldErrors>({});
+  const { run, pending: submitting } = useAsyncAction();
   // Set after a successful create: which e-mail the backend sent, and whether
   // the admin chose the password (the user must then change it at first sign-in).
   const [created, setCreated] = useState<{
@@ -78,8 +80,6 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
       ...prev,
       [name]: value,
     }));
-    // Clear that field's error as the user corrects it.
-    setErrors((prev) => ({ ...prev, [name]: undefined }));
   };
 
   const handleSwitchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -90,82 +90,78 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
   };
 
   const handleClose = () => {
+    if (submitting) return;
     setFormData(initialFormData);
-    setError(null);
-    setErrors({});
+    validation.reset();
     setCreated(null);
     onClose();
   };
 
-  // Per-field validation (mirrors the backend CreateUserDTO rules).
-  const validate = (): FieldErrors => {
-    const e: FieldErrors = {};
+  // Per-field rules (mirror the backend CreateUserDTO), checked as the user
+  // leaves each field and live after that; no requests are made for them.
+  const rules = useMemo<ValidationRules<UserFormData>>(() => {
     const v = (s: string) => s.trim();
-
-    if (!v(formData.firstName)) e.firstName = t("admin.users.form.validation.firstNameRequired");
-    else if (v(formData.firstName).length < 2) e.firstName = t("admin.users.form.validation.firstNameShort");
-
-    if (!v(formData.lastName)) e.lastName = t("admin.users.form.validation.lastNameRequired");
-    else if (v(formData.lastName).length < 2) e.lastName = t("admin.users.form.validation.lastNameShort");
-
-    if (!v(formData.email)) e.email = t("admin.users.form.validation.emailRequired");
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v(formData.email)))
-      e.email = t("admin.users.form.validation.emailInvalid");
-
-    if (v(formData.phone) && !/^[+0-9][0-9\s\-()]{6,}$/.test(v(formData.phone)))
-      e.phone = t("admin.users.form.validation.phoneInvalid");
-    else if (isPhoneTaken(formData.phone, existingUsers))
-      e.phone = t("admin.users.form.validation.phoneTaken");
-
-    if (!formData.role) e.role = t("admin.users.form.validation.roleRequired");
-
-    // Password is optional: left blank, the user gets an activation link and chooses one.
-    if (formData.password || formData.confirmPassword) {
-      if (formData.password.length < 8) e.password = t("admin.users.form.validation.passwordShort");
-      if (!formData.confirmPassword) e.confirmPassword = t("admin.users.form.validation.confirmPasswordRequired");
-      else if (formData.confirmPassword !== formData.password)
-        e.confirmPassword = t("admin.users.form.passwordMismatch");
-    }
-
-    return e;
-  };
+    return {
+      firstName: (x) =>
+        !v(x) ? t("admin.users.form.validation.firstNameRequired")
+        : v(x).length < 2 ? t("admin.users.form.validation.firstNameShort") : undefined,
+      lastName: (x) =>
+        !v(x) ? t("admin.users.form.validation.lastNameRequired")
+        : v(x).length < 2 ? t("admin.users.form.validation.lastNameShort") : undefined,
+      email: (x) =>
+        !v(x) ? t("admin.users.form.validation.emailRequired")
+        : !EMAIL_RE.test(v(x)) ? t("admin.users.form.validation.emailInvalid") : undefined,
+      phone: (x) =>
+        v(x) && !PHONE_RE.test(v(x)) ? t("admin.users.form.validation.phoneInvalid")
+        : isPhoneTaken(x, existingUsers) ? t("admin.users.form.validation.phoneTaken") : undefined,
+      role: (x) => (!x ? t("admin.users.form.validation.roleRequired") : undefined),
+      // Password is optional: left blank, the user gets an activation link and chooses one.
+      password: (x, all) =>
+        (x || all.confirmPassword) && x.length < 8 ? t("admin.users.form.validation.passwordShort") : undefined,
+      confirmPassword: (x, all) =>
+        !(all.password || x) ? undefined
+        : !x ? t("admin.users.form.validation.confirmPasswordRequired")
+        : x !== all.password ? t("admin.users.form.passwordMismatch") : undefined,
+    };
+  }, [t, existingUsers]);
+  const validation = useFormValidation(formData, rules);
+  const { errors } = validation;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    if (submitting || !validation.validateAll()) return;
 
-    const validationErrors = validate();
-    setErrors(validationErrors);
-    if (Object.keys(validationErrors).length > 0) return;
+    const result = await run(
+      () =>
+        createUser({
+          firstName: formData.firstName,
+          middleName: formData.middleName,
+          lastName: formData.lastName,
+          email: formData.email,
+          phoneNumber: normalizePhone(formData.phone) ?? undefined,
+          gender: formData.gender || undefined,
+          roleID: roleNameToId(formData.role),
+          password: formData.password || undefined,
+          isActive: formData.isActive,
+          profileImageUrl: "",
+        }),
+      {
+        errorFallback: t("admin.users.form.saveError"),
+        fields: FORM_FIELDS,
+        fieldAliases: { phoneNumber: "phone", roleID: "role" },
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
+    if (!result.ok) return; // The form stays open with everything entered.
 
-    setSubmitting(true);
-    try {
-      const result = await createUser({
-        firstName: formData.firstName,
-        middleName: formData.middleName,
-        lastName: formData.lastName,
-        email: formData.email,
-        phoneNumber: normalizePhone(formData.phone) ?? undefined,
-        gender: formData.gender || undefined,
-        roleID: roleNameToId(formData.role),
-        password: formData.password || undefined,
-        isActive: formData.isActive,
-        profileImageUrl: "",
-      });
-      onSuccess?.();
-      const passwordSet = Boolean(formData.password);
-      setCreated({ result, passwordSet });
-      // The account exists either way; if this lookup fails the table still shows the name.
-      getUserById(result.userId)
-        .then((u) => setCreated((c) => (c && c.result.userId === result.userId ? { ...c, userName: u.userName } : c)))
-        .catch(() => undefined);
-    } catch (err) {
-      if (getApiErrorCode(err) === "PHONE_EXISTS")
-        setErrors((prev) => ({ ...prev, phone: t("admin.users.form.validation.phoneTaken") }));
-      else setError(getApiErrorMessage(err, t("admin.users.form.saveError")));
-    } finally {
-      setSubmitting(false);
-    }
+    const created = result.data;
+    notify.success(t("admin.users.notify.created"));
+    onSuccess?.();
+    setCreated({ result: created, passwordSet: Boolean(formData.password) });
+    // The account exists either way; if this lookup fails the table still shows the name.
+    getUserById(created.userId)
+      .then((u) => setCreated((c) => (c && c.result.userId === created.userId ? { ...c, userName: u.userName } : c)))
+      .catch(() => undefined);
   };
 
   const fields: FieldConfig[] = [
@@ -210,6 +206,7 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
       onClose={handleClose}
       title={t("admin.users.form.createTitle")}
       maxWidth="md"
+      busy={submitting}
     >
       {created ? (
         <Box>
@@ -242,11 +239,6 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
         </Box>
       ) : (
       <form onSubmit={handleSubmit} noValidate>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
-          </Alert>
-        )}
         <Box
           sx={{
             display: "grid",
@@ -282,18 +274,20 @@ const Create = ({ open, onClose, onSuccess, existingUsers = [] }: CreateUserModa
                 name={field.name}
                 value={formData[field.name]}
                 onChange={handleChange}
+                onBlur={validation.handleBlur}
                 required={field.required}
                 options={field.options}
                 error={!!errors[field.name]}
                 autoComplete={field.type === "password" ? "new-password" : undefined}
                 helperText={errors[field.name] ?? field.helperText}
                 inputDir={field.type === "email" ? "ltr" : undefined}
+                nativeRequired={false}
               />
             ),
           )}
         </Box>
-        <Button sx={{ mt: 3 }} variantType="default" type="submit" disabled={submitting}>
-          {submitting ? t("common.loading") : t("admin.users.createButton")}
+        <Button sx={{ mt: 3 }} variantType="default" type="submit" loading={submitting}>
+          {t("admin.users.createButton")}
         </Button>
       </form>
       )}

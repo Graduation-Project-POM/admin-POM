@@ -1,7 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Stack, MenuItem, Box, Alert } from "@mui/material";
-import { getApiErrorMessage } from "../../../utils/apiError";
+import { notify } from "../../../components/common/notifications";
+import { useAsyncAction } from "../../../hooks/useAsyncAction";
+import { useFormValidation, type ValidationRules } from "../../../hooks/useFormValidation";
 import { ModalWrapper } from "../../../components/common/modal/ModalWrapper";
 import { FormField } from "../../../components/ui/Forms/FormField";
 import { Button } from "../../../components/ui/button/Button";
@@ -12,6 +14,11 @@ import type { UpdateContestInput } from "../../../types/contest";
 import { DIFFICULTY_FROM_LABEL } from "../../../types/problem";
 import { isoToLocalInput, localInputToIso } from "../../../utils/datetime";
 
+type FormValues = { title: string; difficulty: string; startDate: string; endDate: string; groupId: number | "" };
+const FORM_FIELDS = ["title", "difficulty", "startDate", "endDate", "groupId"] as const;
+// Backend UpdateContestDto names -> form fields.
+const FIELD_ALIASES = { startAt: "startDate", endAt: "endDate" };
+
 interface EditContestProps {
   open: boolean;
   onClose: () => void;
@@ -21,6 +28,7 @@ interface EditContestProps {
    * an unchanged field is never re-sent. Empty when nothing changed.
    */
   onSave: (contest: ContestData, changes: UpdateContestInput) => void | Promise<unknown>;
+  // Rejects (DisplayError) on failure; the form then stays open with its values.
   // When set (e.g. editing from a group's page) the group can't be changed here.
   fixedGroupId?: number;
 }
@@ -35,8 +43,7 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
   });
   const [groupId, setGroupId] = useState<number | "">("");
   const [groups, setGroups] = useState<Group[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const { run, pending: submitting } = useAsyncAction();
 
   // While a contest is running only its title and a later end time may change
   // (backend: ContestService.UpdateContest); the other fields are locked.
@@ -58,6 +65,18 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
         ? t("contest.edit.runningEndEarlier")
         : null;
 
+  const values = useMemo<FormValues>(() => ({ ...formData, groupId }), [formData, groupId]);
+  const rules = useMemo<ValidationRules<FormValues>>(
+    () => ({
+      title: (x) => (!x.trim() ? t("contest.validation.titleRequired") : undefined),
+      startDate: (x) => (!x ? t("contest.validation.startRequired") : undefined),
+      endDate: (x) => (!x ? t("contest.validation.endRequired") : undefined),
+    }),
+    [t],
+  );
+  const validation = useFormValidation(values, rules);
+  const { errors } = validation;
+
   // Refill from the contest every time the form opens, so changes that were
   // cancelled last time don't show up again when the same contest is reopened.
   // The API sends UTC; the inputs show local time.
@@ -70,7 +89,8 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
       endDate: isoToLocalInput(contest.endDate),
     });
     setGroupId(contest.groupId ?? "");
-    setError(null);
+    validation.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refill only when the form opens
   }, [open, contest]);
 
   useEffect(() => {
@@ -79,28 +99,34 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
     groupService
       .getAll()
       .then((data) => { if (!ignore) setGroups(data); })
-      .catch(() => { if (!ignore) setGroups([]); });
+      .catch((err) => {
+        if (ignore) return;
+        setGroups([]);
+        notify.apiError(err, t("contest.errors.loadGroupsFailed"));
+      });
     return () => { ignore = true; };
-  }, [open, fixedGroupId]);
+  }, [open, fixedGroupId, t]);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-    setError(null);
+  };
+
+  const handleClose = () => {
+    if (submitting) return;
+    onClose();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contest || dateError) return;
+    if (!contest || submitting || dateError || !validation.validateAll()) return;
     // Unchanged times keep the stored value exactly (seconds included).
     const startIso =
       formData.startDate === initialStart ? contest.startDate : localInputToIso(formData.startDate);
     const endIso = endChanged ? localInputToIso(formData.endDate) : contest.endDate;
     if (!startIso || !endIso) return;
-    setError(null);
-    setSubmitting(true);
     const nextGroupId = fixedGroupId ?? (groupId === "" ? undefined : groupId);
 
     const changes: UpdateContestInput = {};
@@ -115,8 +141,13 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
         changes.groupId = nextGroupId;
     }
 
-    try {
-      if (Object.keys(changes).length > 0) {
+    // Nothing changed: nothing to send, just close.
+    if (Object.keys(changes).length === 0) {
+      onClose();
+      return;
+    }
+    const result = await run(
+      async () => {
         await onSave(
           {
             ...contest,
@@ -127,31 +158,29 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
           },
           changes,
         );
-      }
-      onClose();
-    } catch (err) {
-      setError(getApiErrorMessage(err, t("contest.errors.updateFailed", "Failed to update contest")));
-    } finally {
-      setSubmitting(false);
-    }
+      },
+      {
+        errorFallback: t("contest.errors.updateFailed", "Failed to update contest"),
+        fields: FORM_FIELDS,
+        fieldAliases: FIELD_ALIASES,
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
+    if (result.ok) onClose(); // Failed: the form stays open with everything entered.
   };
 
   return (
     <ModalWrapper
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title={t("contest.edit.title")}
       maxWidth="sm"
+      busy={submitting}
     >
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} noValidate>
         {isRunning && (
           <Alert severity="info" sx={{ mb: 2 }}>
             {t("contest.edit.runningNotice")}
-          </Alert>
-        )}
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
-            {error}
           </Alert>
         )}
         <Stack spacing={3} sx={{ mt: 1 }}>
@@ -160,7 +189,11 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
             name="title"
             value={formData.title}
             onChange={handleChange}
+            onBlur={validation.handleBlur}
             required
+            nativeRequired={false}
+            error={!!errors.title}
+            helperText={errors.title}
           />
 
           {fixedGroupId == null && (
@@ -171,7 +204,10 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
               value={groupId === "" ? "" : String(groupId)}
               onChange={(e) => setGroupId(Number(e.target.value))}
               required
+              nativeRequired={false}
               disabled={isRunning}
+              error={!!errors.groupId}
+              helperText={errors.groupId}
             >
               {groups.length === 0 ? (
                 <MenuItem disabled value="">
@@ -194,7 +230,10 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
             value={formData.difficulty}
             onChange={handleChange}
             required
+            nativeRequired={false}
             disabled={isRunning}
+            error={!!errors.difficulty}
+            helperText={errors.difficulty}
           >
             <MenuItem value="Easy">{t("contest.difficulty.easy")}</MenuItem>
             <MenuItem value="Medium">{t("contest.difficulty.medium")}</MenuItem>
@@ -208,8 +247,12 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
               type="datetime-local"
               value={formData.startDate}
               onChange={handleChange}
+              onBlur={validation.handleBlur}
               required
+              nativeRequired={false}
               disabled={isRunning}
+              error={!!errors.startDate}
+              helperText={errors.startDate}
             />
             <FormField
               label={t("contest.fields.endDateTime")}
@@ -217,14 +260,16 @@ const EditContest = ({ open, onClose, contest, onSave, fixedGroupId }: EditConte
               type="datetime-local"
               value={formData.endDate}
               onChange={handleChange}
+              onBlur={validation.handleBlur}
               required
-              error={!!dateError}
-              helperText={dateError ?? undefined}
+              nativeRequired={false}
+              error={!!(errors.endDate ?? dateError)}
+              helperText={errors.endDate ?? dateError ?? undefined}
             />
           </Box>
         </Stack>
 
-        <Button sx={{ mt: 3 }} variantType="default" type="submit" disabled={submitting || !!dateError}>
+        <Button sx={{ mt: 3 }} variantType="default" type="submit" loading={submitting} disabled={!!dateError}>
           {t("contest.edit.submitButton")}
         </Button>
       </form>

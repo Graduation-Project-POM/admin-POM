@@ -20,6 +20,7 @@ import {
   type BackendUser,
 } from "../../../services/userService";
 import { DisplayError, getApiErrorCode, getApiErrorMessage } from "../../../utils/apiError";
+import { notify } from "../../../components/common/notifications";
 import { neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 
@@ -110,6 +111,7 @@ export const AdminUsersPage = () => {
     title: string;
     message: string;
     confirmLabel?: string;
+    successMessage?: string;
     onConfirm: () => void | Promise<unknown>;
   }>({
     open: false,
@@ -118,7 +120,6 @@ export const AdminUsersPage = () => {
     onConfirm: () => { },
   });
   const [deleteReport, setDeleteReport] = useState<{ total: number; failures: DeleteFailure[] } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -162,12 +163,19 @@ export const AdminUsersPage = () => {
         });
       }
     }
-    await loadUsers();
+    const deleted = ids.length - failures.length;
+    // Refresh only when something changed.
+    if (deleted > 0) {
+      notify.success(t("admin.users.notify.deleted", { count: deleted }));
+      void loadUsers();
+    }
 
-    // A single delete that failed for any other reason keeps the old behaviour:
-    // the message is shown inside the confirmation dialog.
+    // A single delete that failed for any other reason: the confirmation dialog
+    // stays open and the reason is shown as a toast, so it can be retried.
     if (ids.length === 1 && failures.length === 1 && !failures[0].canDeactivate)
       throw new DisplayError(failures[0].message);
+    // Several failures (or one where deactivating is offered): one report
+    // listing each account and its reason, instead of a toast per account.
     if (failures.length > 0) setDeleteReport({ total: ids.length, failures });
   };
 
@@ -180,6 +188,7 @@ export const AdminUsersPage = () => {
       title: t("admin.users.deactivate.title"),
       message: t("admin.users.deactivate.message", { name: failure.name }),
       confirmLabel: t("admin.users.deactivate.confirm"),
+      successMessage: t("admin.users.deactivate.done", { name: failure.name }),
       onConfirm: async () => {
         await deactivateUser(user);
         setDeleteReport((prev) => {
@@ -187,22 +196,30 @@ export const AdminUsersPage = () => {
           const failures = prev.failures.filter((f) => f.id !== failure.id);
           return failures.length ? { ...prev, failures } : null;
         });
-        setNotice(t("admin.users.deactivate.done", { name: failure.name }));
-        await loadUsers();
+        // Done: a failed refresh must not report the deactivation as failed.
+        void loadUsers();
       },
     });
   };
 
+  // One send per user at a time (a second click while it is sending is ignored).
+  const [sendingActivation, setSendingActivation] = useState<Set<string>>(new Set());
   const handleResendActivation = async (row: User) => {
-    setError(null);
-    setNotice(null);
+    if (sendingActivation.has(row.id)) return;
+    setSendingActivation((prev) => new Set(prev).add(row.id));
     try {
       await sendActivationLink(Number(row.id));
-      setNotice(t("admin.users.activation.sent", { email: row.email }));
+      notify.success(t("admin.users.activation.sent", { email: row.email }));
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t("admin.users.activation.failed")));
+      notify.apiError(err, t("admin.users.activation.failed"));
       // e.g. 409 ALREADY_ACTIVATED: the list is out of date.
       if (getApiErrorCode(err) === "ALREADY_ACTIVATED") void loadUsers();
+    } finally {
+      setSendingActivation((prev) => {
+        const next = new Set(prev);
+        next.delete(row.id);
+        return next;
+      });
     }
   };
 
@@ -212,7 +229,8 @@ export const AdminUsersPage = () => {
     return !!raw && isEmailUnconfirmed(raw);
   };
   // The backend sends no activation link to a deactivated account (409 ACCOUNT_INACTIVE).
-  const canResendActivation = (row: User) => isUnconfirmedRow(row) && rawById.get(row.id)?.isActive !== false;
+  const canResendActivation = (row: User) =>
+    isUnconfirmedRow(row) && rawById.get(row.id)?.isActive !== false && !sendingActivation.has(row.id);
 
   const handleDelete = (selectedIds: string[]) => {
     if (selectedIds.length === 0) return;
@@ -221,6 +239,7 @@ export const AdminUsersPage = () => {
       title: t("admin.users.delete.bulkTitle"),
       message: t("admin.users.delete.bulkMessage", { count: selectedIds.length }),
       confirmLabel: undefined,
+      successMessage: undefined,
       onConfirm: () => removeUsers(selectedIds),
     });
   };
@@ -231,6 +250,7 @@ export const AdminUsersPage = () => {
       title: t("admin.users.delete.singleTitle"),
       message: t("admin.users.delete.singleMessage"),
       confirmLabel: undefined,
+      successMessage: undefined,
       onConfirm: () => removeUsers([id]),
     });
   };
@@ -344,13 +364,17 @@ export const AdminUsersPage = () => {
 
       </Box>
 
+      {/* Loading the list failed: the page itself has nothing to show, so it says so in place, with a retry. */}
       {error && (
-        <ErrorState message={error} onClose={() => setError(null)} />
-      )}
-      {notice && (
-        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice(null)}>
-          {notice}
-        </Alert>
+        <ErrorState
+          message={error}
+          onClose={() => setError(null)}
+          action={
+            <Button variantType="ghost" type="button" onClick={() => void loadUsers()}>
+              {t("common.retry")}
+            </Button>
+          }
+        />
       )}
 
       {loading ? (
@@ -448,6 +472,8 @@ export const AdminUsersPage = () => {
         title={confirmConfig.title}
         message={confirmConfig.message}
         confirmLabel={confirmConfig.confirmLabel}
+        successMessage={confirmConfig.successMessage}
+        errorFallback={t("admin.users.form.deleteError")}
       />
     </Box>
   );

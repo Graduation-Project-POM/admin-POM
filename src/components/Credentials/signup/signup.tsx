@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Box, Button, TextField, Typography, Paper, Container, Alert, Link,
   InputAdornment, IconButton,
@@ -12,7 +12,20 @@ import {
 } from "../authStyle";
 import { signupUser } from "../../../services/authService";
 import { RoleId } from "../../../services/userService";
-import { getApiErrorMessage } from "../../../utils/apiError";
+import { useAsyncAction } from "../../../hooks/useAsyncAction";
+import { useFormValidation, type ValidationRules } from "../../../hooks/useFormValidation";
+
+interface SignupValues {
+  firstName: string;
+  lastName: string;
+  userName: string;
+  email: string;
+  password: string;
+  confirmPassword: string;
+}
+const EMPTY: SignupValues = { firstName: "", lastName: "", userName: "", email: "", password: "", confirmPassword: "" };
+const FIELDS = Object.keys(EMPTY) as (keyof SignupValues)[];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 import { LanguageToggle } from "../../common/LanguageToggle";
 
 export default function Signup() {
@@ -21,69 +34,79 @@ export default function Signup() {
 
   // Public sign-up is for students only (trainer accounts are created by an
   // admin). New students wait for admin approval before they can log in.
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [userName, setUserName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const [values, setValues] = useState<SignupValues>(EMPTY);
+  const { firstName, lastName, userName, email, password } = values;
+  const set = (name: keyof SignupValues) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setValues((prev) => ({ ...prev, [name]: e.target.value }));
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  const [error, setError] = useState("");
+  const { run, pending } = useAsyncAction();
   const [success, setSuccess] = useState("");
+
+  // The same checks as before, now per field and as the user goes.
+  const rules = useMemo<ValidationRules<SignupValues>>(() => {
+    const required = t("signup.fieldRequired");
+    return {
+      firstName: (v) =>
+        !v ? required
+        : v.trim().length < 2 ? t("signup.nameShortError", { defaultValue: "First and last name must be at least 2 characters" }) : undefined,
+      lastName: (v) =>
+        !v ? required
+        : v.trim().length < 2 ? t("signup.nameShortError", { defaultValue: "First and last name must be at least 2 characters" }) : undefined,
+      userName: (v) =>
+        !v ? required
+        : v.trim().length < 4 ? t("signup.usernameShortError", { defaultValue: "Username must be at least 4 characters" }) : undefined,
+      email: (v) =>
+        !v ? required
+        : !EMAIL_RE.test(v) ? t("signup.invalidEmailError", { defaultValue: "Please enter a valid email address" }) : undefined,
+      password: (v) =>
+        !v ? required
+        : v.length < 8 ? t("signup.passwordShortError", { defaultValue: "Password must be at least 8 characters" }) : undefined,
+      confirmPassword: (v, all) =>
+        v !== all.password ? t("signup.passwordMismatchError", { defaultValue: "Passwords do not match" }) : undefined,
+    };
+  }, [t]);
+  const validation = useFormValidation(values, rules);
+  const { errors } = validation;
+  const fieldProps = (name: keyof SignupValues) => ({
+    id: `field-${name}`,
+    name,
+    value: values[name],
+    onChange: set(name),
+    onBlur: validation.handleBlur,
+    error: !!errors[name],
+  });
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
+    if (pending || !validation.validateAll()) return;
     setSuccess("");
 
-    if (!firstName || !lastName || !userName || !email || !password) {
-      setError(t("signup.allFieldsRequired", { defaultValue: "All fields are required" }));
-      return;
-    }
-    if (firstName.trim().length < 2 || lastName.trim().length < 2) {
-      setError(t("signup.nameShortError", { defaultValue: "First and last name must be at least 2 characters" }));
-      return;
-    }
-    if (userName.trim().length < 4) {
-      setError(t("signup.usernameShortError", { defaultValue: "Username must be at least 4 characters" }));
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError(t("signup.invalidEmailError", { defaultValue: "Please enter a valid email address" }));
-      return;
-    }
-    if (password.length < 8) {
-      setError(t("signup.passwordShortError", { defaultValue: "Password must be at least 8 characters" }));
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError(t("signup.passwordMismatchError", { defaultValue: "Passwords do not match" }));
-      return;
-    }
-
-    try {
-      await signupUser({
-        firstName,
-        middleName: "",
-        lastName,
-        email,
-        userName,
-        phoneNumber: null,
-        gender: "female",
-        profileImageUrl: "",
-        password,
-        roleID: RoleId.Student,
-      });
-
-      // The same neutral answer whether or not these details were already used:
-      // the next step is always the confirmation link sent by e-mail.
-      setSuccess(t("signup.accountCreated"));
-    } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t("signup.signupFailed")));
-    }
+    const result = await run(
+      () =>
+        signupUser({
+          firstName,
+          middleName: "",
+          lastName,
+          email,
+          userName,
+          phoneNumber: null,
+          gender: "female",
+          profileImageUrl: "",
+          password,
+          roleID: RoleId.Student,
+        }),
+      {
+        errorFallback: t("signup.signupFailed"),
+        fields: FIELDS,
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
+    // The same neutral answer whether or not these details were already used:
+    // the next step is always the confirmation link sent by e-mail.
+    if (result.ok) setSuccess(t("signup.accountCreated"));
   };
 
   return (
@@ -99,12 +122,7 @@ export default function Signup() {
             {t("signup.createAccountSubtitle")}
           </Typography>
 
-          {error && (
-            <Alert severity="error" sx={{ width: "100%", mb: 2 }}>
-              {error}
-            </Alert>
-          )}
-
+          {/* The result of the sign-up, with its next step (a link), stays on the page. */}
           {success && (
             <Alert severity="success" sx={{ width: "100%", mb: 2 }}>
               {success}{" "}
@@ -118,49 +136,50 @@ export default function Signup() {
             </Alert>
           )}
 
-          <Box component="form" onSubmit={handleSignup} sx={formStyles}>
+          <Box component="form" onSubmit={handleSignup} sx={formStyles} noValidate>
             <TextField
               margin="normal" required fullWidth
               label={t("signup.firstNameLabel")}
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
+              {...fieldProps("firstName")}
+              helperText={errors.firstName}
               sx={textFieldStyles}
             />
 
             <TextField
               margin="normal" required fullWidth
               label={t("signup.lastNameLabel")}
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
+              {...fieldProps("lastName")}
+              helperText={errors.lastName}
               sx={textFieldStyles}
             />
 
             <TextField
               margin="normal" required fullWidth
               label={t("signup.usernameLabel")}
-              value={userName}
-              onChange={(e) => setUserName(e.target.value)}
+              autoComplete="username"
+              {...fieldProps("userName")}
+              helperText={errors.userName}
               sx={textFieldStyles}
             />
 
             <TextField
               margin="normal" required fullWidth
-              id="email" name="email" autoComplete="email"
+              autoComplete="email" type="email"
               label={t("signup.emailLabel")}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              {...fieldProps("email")}
+              helperText={errors.email}
+              slotProps={{ htmlInput: { dir: "ltr" } }}
               sx={textFieldStyles}
             />
 
             <TextField
               margin="normal" required fullWidth
-              name="password" id="password" autoComplete="new-password"
+              autoComplete="new-password"
               label={t("signup.passwordLabel")}
               type={showPassword ? "text" : "password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              {...fieldProps("password")}
               sx={textFieldStyles}
-              helperText={t("signup.passwordHelper")}
+              helperText={errors.password ?? t("signup.passwordHelper")}
               slotProps={{
                 input: {
                   endAdornment: (
@@ -176,11 +195,11 @@ export default function Signup() {
 
             <TextField
               margin="normal" required fullWidth
-              name="confirmPassword" id="confirmPassword" autoComplete="new-password"
+              autoComplete="new-password"
               label={t("signup.confirmPasswordLabel")}
               type={showConfirmPassword ? "text" : "password"}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              {...fieldProps("confirmPassword")}
+              helperText={errors.confirmPassword}
               sx={textFieldStyles}
               slotProps={{
                 input: {
@@ -195,7 +214,7 @@ export default function Signup() {
               }}
             />
 
-            <Button type="submit" fullWidth variant="contained" sx={buttonStyles}>
+            <Button type="submit" fullWidth variant="contained" sx={buttonStyles} loading={pending}>
               {t("signup.signUpButton")}
             </Button>
 

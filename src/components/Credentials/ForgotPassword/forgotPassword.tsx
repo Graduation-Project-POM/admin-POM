@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Box, Button, TextField, Typography, Paper, Container, Alert, Link,
-  CircularProgress,
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -10,7 +9,8 @@ import {
   formStyles, textFieldStyles, buttonStyles, linkStyles,
 } from "../authStyle";
 import { requestPasswordReset, resendVerification } from "../../../services/authService";
-import { getApiErrorMessage } from "../../../utils/apiError";
+import { useAsyncAction } from "../../../hooks/useAsyncAction";
+import { useFormValidation } from "../../../hooks/useFormValidation";
 import { LanguageToggle } from "../../common/LanguageToggle";
 
 /**
@@ -23,32 +23,29 @@ export default function ForgotPassword({ mode = "reset" }: { mode?: "reset" | "v
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
-  const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const { run, pending: loading } = useAsyncAction();
+
+  const values = useMemo(() => ({ email }), [email]);
+  const rules = useMemo(() => ({
+    email: (v: string) =>
+      !v.trim() ? t("forgotPassword.emailRequired")
+      : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? t("forgotPassword.invalidEmail") : undefined,
+  }), [t]);
+  const validation = useFormValidation(values, rules);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
-
-    if (!email.trim()) {
-      setError(t("forgotPassword.emailRequired"));
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError(t("forgotPassword.invalidEmail"));
-      return;
-    }
-
-    setLoading(true);
-    try {
-      await (mode === "verification" ? resendVerification : requestPasswordReset)(email.trim());
-      setSent(true);
-    } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t(`${k}.requestFailed`)));
-    } finally {
-      setLoading(false);
-    }
+    if (loading || !validation.validateAll()) return;
+    const result = await run(
+      () => (mode === "verification" ? resendVerification : requestPasswordReset)(email.trim()),
+      {
+        errorFallback: t(`${k}.requestFailed`),
+        fields: ["email"],
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
+    if (result.ok) setSent(true);
   };
 
   return (
@@ -63,12 +60,6 @@ export default function ForgotPassword({ mode = "reset" }: { mode?: "reset" | "v
           <Typography variant="body2" color="text.secondary" sx={subtitleStyles}>
             {t(`${k}.subtitle`)}
           </Typography>
-
-          {error && (
-            <Alert severity="error" sx={{ width: "100%", mb: 2 }}>
-              {error}
-            </Alert>
-          )}
 
           {sent ? (
             <Box sx={formStyles}>
@@ -103,22 +94,22 @@ export default function ForgotPassword({ mode = "reset" }: { mode?: "reset" | "v
             <Box component="form" onSubmit={handleSubmit} sx={formStyles} noValidate>
               <TextField
                 margin="normal" required fullWidth autoFocus
-                id="email" name="email" type="email" autoComplete="email"
+                id="field-email" name="email" type="email" autoComplete="email"
                 label={t("forgotPassword.emailLabel")}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                onBlur={validation.handleBlur}
+                error={!!validation.errors.email}
+                helperText={validation.errors.email}
+                slotProps={{ htmlInput: { dir: "ltr" } }}
                 sx={textFieldStyles}
               />
 
               <Button
                 type="submit" fullWidth variant="contained"
-                sx={buttonStyles} disabled={loading}
+                sx={buttonStyles} loading={loading}
               >
-                {loading ? (
-                  <CircularProgress size={24} color="inherit" />
-                ) : (
-                  t(`${k}.sendLinkButton`)
-                )}
+                {t(`${k}.sendLinkButton`)}
               </Button>
 
               <Box sx={{ textAlign: "center", mt: 2 }}>

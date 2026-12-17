@@ -1,0 +1,60 @@
+{
+  "contest": {
+    "fields": {
+      "groupRequired": "يرجى اختيار مجموعة."
+    },
+    "validation": {
+      "titleRequired": "أدخل عنوان المسابقة.",
+      "startRequired": "اختر تاريخ ووقت البداية.",
+      "endRequired": "اختر تاريخ ووقت النهاية."
+    },
+    "errors": {
+      "loadFailed": "فشل تحميل المسابقات.",
+      "loadGroupsFailed": "فشل تحميل قائمة المجموعات."
+    },
+    "notify": {
+      "created": "تم إنشاء المسابقة.",
+      "updated": "تم تحديث المسابقة.",
+      "archived": "تمت أرشفة المسابقة.",
+      "cancelled": "تم إلغاء المسابقة.",
+      "problemAdded": "تمت إضافة المسألة إلى المسابقة.",
+      "problemUpdated": "تم تحديث المسألة.",
+      "problemsRemoved_zero": "لم تُزَل أي مسألة من المسابقة.",
+      "problemsRemoved_one": "تمت إزالة مسألة واحدة من المسابقة.",
+      "problemsRemoved_two": "تمت إزالة مسألتَين من المسابقة.",
+      "problemsRemoved_few": "تمت إزالة {{count}} مسائل من المسابقة.",
+      "problemsRemoved_many": "تمت إزالة {{count}} مسألةً من المسابقة.",
+      "problemsRemoved_other": "تمت إزالة {{count}} مسألة من المسابقة.",
+      "graded": "تم حفظ الدرجة."
+    }
+  },
+  "problem": {
+    "form": {
+      "loadError": "فشل تحميل المسألة. أغلق النموذج وحاول مرة أخرى.",
+      "validation": {
+        "titleRequired": "أدخل عنوان المسألة.",
+        "categoryRequired": "أدخل التصنيف.",
+        "pointsRange": "يجب أن تكون النقاط عددًا صحيحًا بين 1 و1000."
+      }
+    },
+    "notify": {
+      "created": "تم إنشاء المسألة.",
+      "updated": "تم تحديث المسألة.",
+      "deleted_zero": "لم تُحذف أي مسألة.",
+      "deleted_one": "تم حذف مسألة واحدة.",
+      "deleted_two": "تم حذف مسألتَين.",
+      "deleted_few": "تم حذف {{count}} مسائل.",
+      "deleted_many": "تم حذف {{count}} مسألةً.",
+      "deleted_other": "تم حذف {{count}} مسألة.",
+      "graded": "تم حفظ الدرجة."
+    },
+    "details": {
+      "feedbackPlaceholder": "ملاحظات (اختياري)"
+    }
+  },
+  "trainer": {
+    "solutionDetail": {
+      "gradeFailed": "فشل حفظ الدرجة"
+    }
+  }
+}

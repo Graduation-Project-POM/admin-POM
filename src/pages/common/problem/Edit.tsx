@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Stack, Alert, Box, Chip } from '@mui/material';
 import { Lock, CopyPlus } from 'lucide-react';
@@ -7,6 +7,9 @@ import { FormField } from '../../../components/ui/Forms/FormField';
 import { ImageUploadField } from '../../../components/ui/Forms/ImageUploadField';
 import { Button } from '../../../components/ui/button/Button';
 import { getApiErrorMessage } from '../../../utils/apiError';
+import { useAsyncAction } from '../../../hooks/useAsyncAction';
+import { useFormValidation } from '../../../hooks/useFormValidation';
+import { PROBLEM_FIELD_ALIASES, PROBLEM_FORM_FIELDS, problemRules, type ProblemValidationValues } from './problemFormRules';
 import { ProblemExamplesEditor } from './ProblemExamplesEditor';
 import { DIFFICULTY_LABEL } from '../../../types/problem';
 import type { ProblemExample } from '../../../types/problem';
@@ -49,6 +52,7 @@ interface EditProblemProps {
   open: boolean;
   onClose: () => void;
   problem: EditProblemSource | null;
+  /** Rejects (DisplayError) on failure; the form then stays open with its values. */
   onSave: (data: ProblemEditValues) => void | Promise<void>;
   requireStatus?: boolean;
   /** Called after a new version of a protected problem was created (the form then edits it). */
@@ -88,9 +92,11 @@ const EditProblem = ({
   const { t } = useTranslation();
   const [formData, setFormData] = useState<Omit<ProblemEditValues, 'isPublished'>>(emptyForm);
   const [status, setStatus] = useState<StatusChoice>('');
-  const [statusTouched, setStatusTouched] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { run, pending: submitting } = useAsyncAction();
+  const versionAction = useAsyncAction();
+  const versionBusy = versionAction.pending;
+  // The full record could not be loaded: saving stays off and the form says why.
+  const [loadError, setLoadError] = useState<string | null>(null);
   // Bumped on every open so the image field remounts and drops its own upload error.
   const [openCount, setOpenCount] = useState(0);
   // Pages only pass part of the problem, so the full record is loaded from the
@@ -103,21 +109,22 @@ const EditProblem = ({
   const [versionNumber, setVersionNumber] = useState(1);
   // Set once a new version was created: the form then loads and edits that problem.
   const [versionId, setVersionId] = useState<number | null>(null);
-  const [versionBusy, setVersionBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const errorRef = useRef<HTMLDivElement>(null);
 
-  // The form is long and the submit button sits at the bottom; bring a new error into view.
-  useEffect(() => {
-    if (error) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [error]);
+  // Checked as the user leaves each field, then live; the first invalid field
+  // is focused (scrolled into view) on submit.
+  const values = useMemo(() => ({ ...formData, status }), [formData, status]);
+  const rules = useMemo(
+    () => problemRules<Omit<ProblemEditValues, 'isPublished'> & ProblemValidationValues>(t, requireStatus),
+    [t, requireStatus],
+  );
+  const validation = useFormValidation(values, rules);
+  const { errors } = validation;
 
   // Refill from the problem every time the form opens, so changes that were
   // cancelled last time don't show up again when the same problem is reopened.
   useEffect(() => {
     if (open && problem) {
-      setError(null);
-      setNotice(null);
+      setLoadError(null);
       setVersionId(null);
       setIsProtected(false);
       setVersionNumber(1);
@@ -136,8 +143,9 @@ const EditProblem = ({
       if (problem.isPublished === true) setStatus('published');
       else if (problem.isPublished === false) setStatus('draft');
       else setStatus('');
-      setStatusTouched(false);
+      validation.reset();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refill only when the form opens
   }, [open, problem]);
 
   const problemId = versionId ?? (problem?.id != null ? Number(problem.id) : NaN);
@@ -146,6 +154,7 @@ const EditProblem = ({
     let ignore = false;
     setLoading(true);
     setLoadFailed(false);
+    setLoadError(null);
     problemsService
       .getById(problemId)
       .then((detail) => {
@@ -169,7 +178,7 @@ const EditProblem = ({
       .catch((err: unknown) => {
         if (ignore) return;
         setLoadFailed(true);
-        setError(getApiErrorMessage(err, t('problem.form.loadError', 'Failed to load the problem. Close the form and try again.')));
+        setLoadError(getApiErrorMessage(err, t('problem.form.loadError', 'Failed to load the problem. Close the form and try again.')));
       })
       .finally(() => { if (!ignore) setLoading(false); });
     return () => { ignore = true; };
@@ -189,45 +198,42 @@ const EditProblem = ({
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => {
     setStatus(e.target.value as StatusChoice);
-    setStatusTouched(true);
+    validation.touch('status');
+  };
+
+  const handleClose = () => {
+    if (submitting || versionBusy) return;
+    onClose();
   };
 
   const handleCreateVersion = async () => {
     if (!Number.isFinite(problemId)) return;
-    setError(null);
-    setNotice(null);
-    setVersionBusy(true);
-    try {
-      const version = await createProblemVersion(problemId);
-      setVersionId(version.id);
-      setOpenCount((n) => n + 1);
-      setNotice(t('integrationProblem.protected.versionCreated', { n: version.versionNumber }));
-      onVersionCreated?.(version.id);
-    } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t('integrationProblem.protected.createVersionFailed')));
-    } finally {
-      setVersionBusy(false);
-    }
+    const result = await versionAction.run(() => createProblemVersion(problemId), {
+      errorFallback: t('integrationProblem.protected.createVersionFailed'),
+      success: (version) => t('integrationProblem.protected.versionCreated', { n: version.versionNumber }),
+    });
+    if (!result.ok) return;
+    setVersionId(result.data.id);
+    setOpenCount((n) => n + 1);
+    onVersionCreated?.(result.data.id);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isProtected) return;
-    if (requireStatus && status === '') {
-      setStatusTouched(true);
-      setError(t('problem.form.statusRequired'));
-      return;
-    }
-    setError(null);
-    setSubmitting(true);
-    try {
-      await onSave({ ...formData, isPublished: status === 'published' });
-      onClose();
-    } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t('problem.form.saveError')));
-    } finally {
-      setSubmitting(false);
-    }
+    if (isProtected || submitting || loading || loadFailed) return;
+    if (!validation.validateAll()) return;
+    const result = await run(
+      async () => {
+        await onSave({ ...formData, isPublished: status === 'published' });
+      },
+      {
+        errorFallback: t('problem.form.saveError'),
+        fields: PROBLEM_FORM_FIELDS,
+        fieldAliases: PROBLEM_FIELD_ALIASES,
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
+    if (result.ok) onClose(); // Failed: the form stays open with everything entered.
   };
 
   const fields: FieldConfig[] = [
@@ -248,25 +254,22 @@ const EditProblem = ({
     },
   ];
 
-  const statusInvalid = requireStatus && statusTouched && status === '';
-  const readOnly = isProtected;
+  // Also while the full problem is loading: the loaded data would overwrite what was typed.
+  const readOnly = isProtected || loading;
 
   return (
     <ModalWrapper
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title={t("problem.form.editTitle")}
       maxWidth="sm"
+      busy={submitting || versionBusy}
     >
-      <form onSubmit={handleSubmit}>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }} ref={errorRef}>
-            {error}
-          </Alert>
-        )}
-        {notice && (
-          <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice(null)}>
-            {notice}
+      <form onSubmit={handleSubmit} noValidate>
+        {/* The record behind the form could not be loaded: a state of the form, not an operation result. */}
+        {loadError && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {loadError}
           </Alert>
         )}
         {(isProtected || versionNumber > 1) && (
@@ -300,11 +303,10 @@ const EditProblem = ({
                   size="small"
                   startIcon={<CopyPlus size={14} />}
                   onClick={() => void handleCreateVersion()}
-                  disabled={versionBusy || loading}
+                  loading={versionBusy}
+                  disabled={loading}
                 >
-                  {versionBusy
-                    ? t('integrationProblem.protected.creatingVersion')
-                    : t('integrationProblem.protected.createVersion')}
+                  {t('integrationProblem.protected.createVersion')}
                 </Button>
               ) : undefined
             }
@@ -327,7 +329,11 @@ const EditProblem = ({
               name={field.name}
               value={formData[field.name as keyof typeof formData] as string}
               onChange={handleChange}
+              onBlur={validation.handleBlur}
               required={field.required}
+              nativeRequired={false}
+              error={!!errors[field.name as keyof typeof errors]}
+              helperText={errors[field.name as keyof typeof errors]}
               placeholder={field.placeholder}
               options={field.options}
               multiline={field.type === "textarea"}
@@ -350,8 +356,8 @@ const EditProblem = ({
               nativeRequired={false}
               displayEmpty
               disabled={readOnly}
-              error={statusInvalid}
-              helperText={statusInvalid ? t('problem.form.statusRequired') : undefined}
+              error={!!errors.status}
+              helperText={errors.status}
               options={[
                 { label: t("problem.form.statusPlaceholder"), value: '' },
                 { label: t("problem.form.statusDraft"), value: 'draft' },
@@ -367,10 +373,13 @@ const EditProblem = ({
             onChange={(e) =>
               setFormData((prev) => ({ ...prev, points: Number(e.target.value) }))
             }
+            onBlur={validation.handleBlur}
             required
+            nativeRequired={false}
             disabled={readOnly}
             placeholder="100"
-            helperText={t("problem.form.pointsHelp", "Between 1 and 1000")}
+            error={!!errors.points}
+            helperText={errors.points ?? t("problem.form.pointsHelp", "Between 1 and 1000")}
           />
           <ImageUploadField
             key={openCount}
@@ -382,8 +391,8 @@ const EditProblem = ({
         </Stack>
         </Box>
         {!readOnly && (
-          <Button sx={{ mt: 3 }} variantType="default" type="submit" disabled={submitting || loading || loadFailed}>
-            {submitting || loading ? t("common.loading") : t("problem.form.saveChanges")}
+          <Button sx={{ mt: 3 }} variantType="default" type="submit" loading={submitting || loading} disabled={loadFailed}>
+            {t("problem.form.saveChanges")}
           </Button>
         )}
       </form>

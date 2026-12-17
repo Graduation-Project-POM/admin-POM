@@ -31,6 +31,7 @@ import { EmptyState, ErrorState, LoadingState } from "../../../components/common
 import { dashboardService, type TrainerDashboardData } from "../../../services/dashboardService";
 import { resolveContestStatus, contestStatusKey } from "../../../utils/contestStatus";
 import { getApiErrorMessage } from "../../../utils/apiError";
+import { Button as AppButton } from "../../../components/ui/button/Button";
 import { neutral, statusTone } from '../../../theme';
 
 const statusChipSx = (status: string) => ({
@@ -47,15 +48,18 @@ const TrainerDashboard: React.FC = () => {
   const [data, setData] = useState<TrainerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Bumped by "Retry" after a failed load.
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     setLoading(true);
+    setError(null);
     dashboardService
       .getTrainerData()
       .then(setData)
       .catch((err) => setError(getApiErrorMessage(err, t("trainer.dashboard.loadFailed", "Failed to load dashboard"))))
       .finally(() => setLoading(false));
-  }, [t]);
+  }, [t, reloadKey]);
 
   const stats = [
     { title: t("trainer.dashboard.stats.totalStudents"), value: data?.students ?? 0, icon: Users, tone: "brand" as const },
@@ -83,7 +87,15 @@ const TrainerDashboard: React.FC = () => {
 
       {error && (
         <Box sx={{ mb: 3 }}>
-          <ErrorState message={error} onClose={() => setError(null)} />
+          <ErrorState
+            message={error}
+            onClose={() => setError(null)}
+            action={
+              <AppButton variantType="ghost" type="button" onClick={() => setReloadKey((k) => k + 1)}>
+                {t("common.retry")}
+              </AppButton>
+            }
+          />
         </Box>
       )}
 

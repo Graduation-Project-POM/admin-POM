@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Box,
   Button,
@@ -26,7 +26,8 @@ import {
 } from "../authStyle";
 import { AUTH_NOTICE_KEY, CHANGE_PASSWORD_PATH, loginUser } from "../../../services/authService";
 import { useAuth } from "../../../services/AuthContext";
-import { getApiErrorMessage } from "../../../utils/apiError";
+import { useAsyncAction } from "../../../hooks/useAsyncAction";
+import { useFormValidation } from "../../../hooks/useFormValidation";
 import { LanguageToggle } from "../../common/LanguageToggle";
 
 export default function Login() {
@@ -37,7 +38,7 @@ export default function Login() {
   const [userName, setUserName] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
+  const { run, pending } = useAsyncAction();
   // Why the previous session ended (set when the app sent the user here). Shown once.
   const [notice] = useState(() => {
     const code = sessionStorage.getItem(AUTH_NOTICE_KEY);
@@ -45,38 +46,41 @@ export default function Login() {
     return code ? t(`errors.${code}`, { defaultValue: t("errors.SESSION_ENDED") }) : "";
   });
 
+  const values = useMemo(() => ({ userName, password }), [userName, password]);
+  const rules = useMemo(() => {
+    const required = t("login.validationRequired", { defaultValue: "Username and password are required" });
+    return {
+      userName: (v: string) => (!v ? required : undefined),
+      password: (v: string) => (!v ? required : undefined),
+    };
+  }, [t]);
+  const validation = useFormValidation(values, rules);
+  const { errors } = validation;
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
+    if (pending || !validation.validateAll()) return;
 
-    if (!userName || !password) {
-      setError(
-        t("login.validationRequired", {
-          defaultValue: "Username and password are required",
-        }),
-      );
-      return;
-    }
+    // A wrong user name or password is shown as a toast; the entered user name stays.
+    const result = await run(() => loginUser(userName, password), {
+      errorFallback: t("login.loginFailed"),
+    });
+    if (!result.ok) return;
+    const response = result.data;
 
-    try {
-      const response = await loginUser(userName, password);
+    login({
+      token: response.accessToken,
+      refreshToken: response.refreshToken,
+      role: response.role,
+      userName: response.userName,
+      trainerId: response.trainerId ?? null,
+      mustChangePassword: Boolean(response.mustChangePassword),
+    });
 
-      login({
-        token: response.accessToken,
-        refreshToken: response.refreshToken,
-        role: response.role,
-        userName: response.userName,
-        trainerId: response.trainerId ?? null,
-        mustChangePassword: Boolean(response.mustChangePassword),
-      });
-
-      if (response.mustChangePassword) navigate(CHANGE_PASSWORD_PATH);
-      else if (response.role === "Admin") navigate("/admin/dashboard");
-      else if (response.role === "Trainer") navigate("/trainer/dashboard");
-      else navigate("/student/dashboard");
-    } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t("login.loginFailed")));
-    }
+    if (response.mustChangePassword) navigate(CHANGE_PASSWORD_PATH);
+    else if (response.role === "Admin") navigate("/admin/dashboard");
+    else if (response.role === "Trainer") navigate("/trainer/dashboard");
+    else navigate("/student/dashboard");
   };
 
   return (
@@ -96,29 +100,27 @@ export default function Login() {
             {t("login.welcomeBackSubtitle")}
           </Typography>
 
-          {notice && !error && (
+          {/* Why the previous session ended: page content, shown once. */}
+          {notice && (
             <Alert severity="info" sx={{ width: "100%", mb: 2 }}>
               {notice}
             </Alert>
           )}
 
-          {error && (
-            <Alert severity="error" sx={{ width: "100%", mb: 2 }}>
-              {error}
-            </Alert>
-          )}
-
-          <Box component="form" onSubmit={handleLogin} sx={formStyles}>
+          <Box component="form" onSubmit={handleLogin} sx={formStyles} noValidate>
             <TextField
               margin="normal"
               required
               fullWidth
-              id="userName"
+              id="field-userName"
               name="userName"
               autoComplete="username"
               label={t("login.usernameLabel")}
               value={userName}
               onChange={(e) => setUserName(e.target.value)}
+              onBlur={validation.handleBlur}
+              error={!!errors.userName}
+              helperText={errors.userName}
               sx={textFieldStyles}
             />
 
@@ -127,12 +129,15 @@ export default function Login() {
               required
               fullWidth
               name="password"
-              id="password"
+              id="field-password"
               autoComplete="current-password"
               label={t("login.passwordLabel")}
               type={showPassword ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              onBlur={validation.handleBlur}
+              error={!!errors.password}
+              helperText={errors.password}
               sx={textFieldStyles}
               slotProps={{
                 input: {
@@ -180,6 +185,7 @@ export default function Login() {
               fullWidth
               variant="contained"
               sx={buttonStyles}
+              loading={pending}
             >
               {t("login.signInButton")}
             </Button>

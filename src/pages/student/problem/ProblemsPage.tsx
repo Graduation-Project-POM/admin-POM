@@ -395,7 +395,15 @@ export const ProblemBank: React.FC = () => {
       </FilterCard>
 
       {error && (
-        <ErrorState message={error} onClose={() => setError(null)} />
+        <ErrorState
+          message={error}
+          onClose={() => setError(null)}
+          action={
+            <Button variantType="ghost" type="button" onClick={() => void loadProblems()}>
+              {t('common.retry')}
+            </Button>
+          }
+        />
       )}
 
       {loading ? (

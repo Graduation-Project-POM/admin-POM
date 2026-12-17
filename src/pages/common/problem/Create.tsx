@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Stack, Alert } from '@mui/material';
+import { Stack } from '@mui/material';
 import { ModalWrapper } from '../../../components/common/modal/ModalWrapper';
 import { FormField } from '../../../components/ui/Forms/FormField';
 import { ImageUploadField } from '../../../components/ui/Forms/ImageUploadField';
 import { Button } from '../../../components/ui/button/Button';
-import { getApiErrorMessage } from '../../../utils/apiError';
+import { useAsyncAction } from '../../../hooks/useAsyncAction';
+import { useFormValidation } from '../../../hooks/useFormValidation';
+import { PROBLEM_FIELD_ALIASES, PROBLEM_FORM_FIELDS, problemRules, type ProblemValidationValues } from './problemFormRules';
 import { ProblemExamplesEditor } from './ProblemExamplesEditor';
 import type { ProblemExample } from '../../../types/problem';
 
@@ -26,6 +28,7 @@ type StatusChoice = '' | 'draft' | 'published';
 interface CreateProblemProps {
   open: boolean;
   onClose: () => void;
+  /** Rejects (DisplayError) on failure; the form then stays open with its values. */
   onSave: (data: ProblemFormValues) => void | Promise<void>;
   requireStatus?: boolean;
 }
@@ -60,17 +63,19 @@ const CreateProblem = ({
   const { t } = useTranslation();
   const [formData, setFormData] = useState<Omit<ProblemFormValues, 'isPublished'>>(baseInitialFormData);
   const [status, setStatus] = useState<StatusChoice>(requireStatus ? '' : 'published');
-  const [statusTouched, setStatusTouched] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { run, pending: submitting } = useAsyncAction();
   // Bumped on every close so the image field remounts and drops its own upload error.
   const [resetCount, setResetCount] = useState(0);
-  const errorRef = useRef<HTMLDivElement>(null);
 
-  // The form is long and the submit button sits at the bottom; bring a new error into view.
-  useEffect(() => {
-    if (error) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [error]);
+  // Checked as the user leaves each field, then live; the first invalid field
+  // is focused (scrolled into view) on submit.
+  const values = useMemo(() => ({ ...formData, status }), [formData, status]);
+  const rules = useMemo(
+    () => problemRules<Omit<ProblemFormValues, 'isPublished'> & ProblemValidationValues>(t, requireStatus),
+    [t, requireStatus],
+  );
+  const validation = useFormValidation(values, rules);
+  const { errors } = validation;
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -86,35 +91,39 @@ const CreateProblem = ({
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => {
     setStatus(e.target.value as StatusChoice);
-    setStatusTouched(true);
+    validation.touch('status');
+  };
+
+  const resetForm = () => {
+    setFormData(baseInitialFormData);
+    setStatus(requireStatus ? '' : 'published');
+    validation.reset();
+    setResetCount((n) => n + 1);
   };
 
   const handleClose = () => {
-    setFormData(baseInitialFormData);
-    setStatus(requireStatus ? '' : 'published');
-    setStatusTouched(false);
-    setError(null);
-    setResetCount((n) => n + 1);
+    if (submitting) return;
+    resetForm();
     onClose();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (requireStatus && status === '') {
-      setStatusTouched(true);
-      setError(t('problem.form.statusRequired'));
-      return;
-    }
-    setError(null);
-    setSubmitting(true);
-    try {
-      await onSave({ ...formData, isPublished: status === 'published' });
-      handleClose();
-    } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t('problem.form.saveError')));
-    } finally {
-      setSubmitting(false);
-    }
+    if (submitting || !validation.validateAll()) return;
+    const result = await run(
+      async () => {
+        await onSave({ ...formData, isPublished: status === 'published' });
+      },
+      {
+        errorFallback: t('problem.form.saveError'),
+        fields: PROBLEM_FORM_FIELDS,
+        fieldAliases: PROBLEM_FIELD_ALIASES,
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
+    if (!result.ok) return; // The form stays open with everything entered.
+    resetForm();
+    onClose();
   };
 
   const fields: FieldConfig[] = [
@@ -135,21 +144,15 @@ const CreateProblem = ({
     },
   ];
 
-  const statusInvalid = requireStatus && statusTouched && status === '';
-
   return (
     <ModalWrapper
       open={open}
       onClose={handleClose}
       title={t("problem.form.createTitle")}
       maxWidth="sm"
+      busy={submitting}
     >
-      <form onSubmit={handleSubmit}>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }} ref={errorRef}>
-            {error}
-          </Alert>
-        )}
+      <form onSubmit={handleSubmit} noValidate>
         <Stack spacing={3} sx={{ mt: 1 }}>
           {fields.map((field) => (
             <FormField
@@ -159,7 +162,11 @@ const CreateProblem = ({
               name={field.name}
               value={formData[field.name as keyof typeof formData] as string}
               onChange={handleChange}
+              onBlur={validation.handleBlur}
               required={field.required}
+              nativeRequired={false}
+              error={!!errors[field.name as keyof typeof errors]}
+              helperText={errors[field.name as keyof typeof errors]}
               placeholder={field.placeholder}
               options={field.options}
               multiline={field.type === "textarea"}
@@ -180,8 +187,8 @@ const CreateProblem = ({
               required
               nativeRequired={false}
               displayEmpty
-              error={statusInvalid}
-              helperText={statusInvalid ? t('problem.form.statusRequired') : undefined}
+              error={!!errors.status}
+              helperText={errors.status}
               options={[
                 { label: t("problem.form.statusPlaceholder"), value: '' },
                 { label: t("problem.form.statusDraft"), value: 'draft' },
@@ -197,9 +204,12 @@ const CreateProblem = ({
             onChange={(e) =>
               setFormData((prev) => ({ ...prev, points: Number(e.target.value) }))
             }
+            onBlur={validation.handleBlur}
             required
+            nativeRequired={false}
             placeholder="100"
-            helperText={t("problem.form.pointsHelp", "Between 1 and 1000")}
+            error={!!errors.points}
+            helperText={errors.points ?? t("problem.form.pointsHelp", "Between 1 and 1000")}
           />
           <ImageUploadField
             key={resetCount}
@@ -208,8 +218,8 @@ const CreateProblem = ({
             onChange={(url) => setFormData((prev) => ({ ...prev, imageUrl: url }))}
           />
         </Stack>
-        <Button sx={{ mt: 3 }} variantType="default" type="submit" disabled={submitting}>
-          {submitting ? t("common.loading") : t("problem.form.createSubmit")}
+        <Button sx={{ mt: 3 }} variantType="default" type="submit" loading={submitting}>
+          {t("problem.form.createSubmit")}
         </Button>
       </form>
     </ModalWrapper>

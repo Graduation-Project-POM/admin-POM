@@ -18,6 +18,8 @@ import CreateProblem from "./Create";
 import EditProblem, { type ProblemEditValues } from "./Edit";
 import { SharedTable } from "../../../components/ui/table/tables";
 import { DisplayError, getApiErrorMessage } from "../../../utils/apiError";
+import { notify } from "../../../components/common/notifications";
+import { Button } from "../../../components/ui/button/Button";
 import { brand, neutral, statusTone } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 import { PageHeader } from '../../../components/common/shell';
@@ -148,11 +150,11 @@ export const ProblemsPage = () => {
       setRawProblems(data);
       setProblems(data.map(toTableRow));
     } catch (err: unknown) {
-      setError(getApiErrorMessage(err, "Failed to load problems."));
+      setError(getApiErrorMessage(err, t("problem.list.loadError", "Failed to load problems. Please try again.")));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     loadProblems();
@@ -175,7 +177,9 @@ export const ProblemsPage = () => {
       photoFileKey: data.imageUrl || undefined,
       points: data.points,
     });
-    await loadProblems();
+    notify.success(t("problem.notify.created"));
+    // loadProblems never throws: a failed refresh is shown on the page, not as a failed create.
+    void loadProblems();
   };
 
   const handleUpdate = async (data: ProblemEditValues) => {
@@ -190,16 +194,26 @@ export const ProblemsPage = () => {
       photoFileKey: data.imageUrl || undefined,
       points: data.points,
     });
-    await loadProblems();
+    notify.success(t("problem.notify.updated"));
+    void loadProblems();
   };
 
-  // Every deletion is attempted; the list is reloaded whatever happened, and
-  // any failure is reported in the still-open confirmation dialog.
+  // Every deletion is attempted. Successes are reported and the list is
+  // reloaded; any failure keeps the confirmation dialog open (reason shown as
+  // a toast) and a retry only repeats the deletions that failed.
   const removeProblems = async (ids: string[]) => {
     const results = await Promise.allSettled(ids.map((id) => deleteProblem(Number(id))));
-    await loadProblems();
+    const failedIds = ids.filter((_, i) => results[i].status === "rejected");
+    const deleted = ids.length - failedIds.length;
+    if (deleted > 0) {
+      notify.success(t("problem.notify.deleted", { count: deleted }));
+      void loadProblems();
+    }
     const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
     if (failures.length === 0) return;
+    if (deleted > 0) {
+      setConfirmConfig((prev) => ({ ...prev, onConfirm: () => removeProblems(failedIds) }));
+    }
     const reason = getApiErrorMessage(failures[0].reason, t("problem.delete.error", "Failed to delete problem"));
     if (ids.length === 1) throw new DisplayError(reason);
     throw new DisplayError(
@@ -374,8 +388,17 @@ export const ProblemsPage = () => {
         </SearchFilterBox>
       </Box>
 
+      {/* Loading the list failed: the page itself has nothing to show, so it says so in place, with a retry. */}
       {error && (
-        <ErrorState message={error} onClose={() => setError(null)} />
+        <ErrorState
+          message={error}
+          onClose={() => setError(null)}
+          action={
+            <Button variantType="ghost" type="button" onClick={() => void loadProblems()}>
+              {t("common.retry")}
+            </Button>
+          }
+        />
       )}
 
       {loading ? (
@@ -426,6 +449,7 @@ export const ProblemsPage = () => {
         onConfirm={confirmConfig.onConfirm}
         title={confirmConfig.title}
         message={confirmConfig.message}
+        errorFallback={t("problem.delete.error", "Failed to delete problem")}
       />
     </Box>
   );

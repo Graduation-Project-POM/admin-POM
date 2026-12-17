@@ -25,6 +25,7 @@ import {
   type BackendUser,
 } from "../../../services/userService";
 import { DisplayError, getApiErrorCode, getApiErrorMessage, toDisplayError } from "../../../utils/apiError";
+import { notify } from "../../../components/common/notifications";
 import { brand, neutral } from '../../../theme';
 import { ErrorState, LoadingState } from '../../../components/common/states';
 import { notifyApprovalsChanged } from "../../../hooks/usePendingApprovals";
@@ -71,7 +72,6 @@ export const AdminApprovalsPage = () => {
   const [confirm, setConfirm] = useState<ConfirmState>({ open: false, type: null });
   const [removeReport, setRemoveReport] = useState<{ total: number; failures: RemoveFailure[] } | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<RemoveFailure | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -123,29 +123,43 @@ export const AdminApprovalsPage = () => {
   const runConfirmedAction = async () => {
     const { type, request, ids } = confirm;
     setBusy(true);
-    setError(null);
-    setNotice(null);
     try {
       if (type === "approve" && request) {
         await approvalService.accept(request);
+        notify.success(t("admin.approvals.notify.approved", { name: request.name }));
       } else {
         const userIds =
           (type === "reject" || type === "delete") && request ? [request.userId]
           : type === "bulk_delete" && ids ? ids
           : [];
         const failures = await removeAccounts(userIds);
+        const removed = userIds.length - failures.length;
+        if (removed > 0) {
+          notify.success(
+            type === "reject"
+              ? t("admin.approvals.notify.rejected", { name: request?.name ?? "" })
+              : t("admin.approvals.notify.deleted", { count: removed }),
+          );
+          // Refresh only when something changed; a failed refresh is not a failed action.
+          notifyApprovalsChanged();
+          load();
+        }
+        // A single failure: the dialog stays open and shows the reason as a toast.
         if (userIds.length === 1 && failures.length === 1 && !failures[0].deactivatable) {
           throw new DisplayError(failures[0].message);
         }
+        // Several failures (or one where deactivating is offered): one report.
         if (failures.length > 0) setRemoveReport({ total: userIds.length, failures });
+        return;
       }
-      notifyApprovalsChanged();
-      load();
     } catch (err) {
       throw toDisplayError(err, t("admin.approvals.actionFailed", "Action failed"));
     } finally {
       setBusy(false);
     }
+    // Approved: refresh outside the try so a failed reload can't report the approval as failed.
+    notifyApprovalsChanged();
+    load();
   };
 
   const runDeactivate = async () => {
@@ -157,7 +171,7 @@ export const AdminApprovalsPage = () => {
       const failures = prev.failures.filter((f) => f.userId !== done.userId);
       return failures.length ? { ...prev, failures } : null;
     });
-    setNotice(t("admin.users.deactivate.done", { name: done.name }));
+    notify.success(t("admin.users.deactivate.done", { name: done.name }));
     notifyApprovalsChanged();
     load();
   };
@@ -224,13 +238,17 @@ export const AdminApprovalsPage = () => {
         </Box>
       </HeaderSection>
 
+      {/* Loading the list failed: shown in place, with a retry. */}
       {error && (
-        <ErrorState message={error} onClose={() => setError(null)} />
-      )}
-      {notice && (
-        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice(null)}>
-          {notice}
-        </Alert>
+        <ErrorState
+          message={error}
+          onClose={() => setError(null)}
+          action={
+            <Button variantType="ghost" type="button" onClick={load}>
+              {t("common.retry")}
+            </Button>
+          }
+        />
       )}
 
       <Typography sx={{ fontSize: "16px", fontWeight: 700, color: neutral[800], mb: "16px", display: "flex", alignItems: "center", gap: "8px" }}>
@@ -340,6 +358,7 @@ export const AdminApprovalsPage = () => {
               : t("admin.approvals.confirm.deleteLabel")
         }
         isDanger={confirm.type !== "approve"}
+        errorFallback={t("admin.approvals.actionFailed", "Action failed")}
       />
 
       <ModalWrapper

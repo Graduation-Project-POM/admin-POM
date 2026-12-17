@@ -30,7 +30,12 @@
       "removeProblemTitle": "إزالة المسألة",
       "removeProblemMessage": "هل أنت متأكد أنك تريد إزالة هذه المسألة من المسابقة؟",
       "removeProblemsTitle": "إزالة المسائل",
-      "removeProblemsMessage": "هل أنت متأكد أنك تريد إزالة {{count}} مسألة محددة من هذه المسابقة؟"
+      "removeProblemsMessage_zero": "هل أنت متأكد أنك تريد إزالة {{count}} مسألة محددة من هذه المسابقة؟",
+      "removeProblemsMessage_one": "هل أنت متأكد أنك تريد إزالة المسألة المحددة من هذه المسابقة؟",
+      "removeProblemsMessage_two": "هل أنت متأكد أنك تريد إزالة المسألتَين المحددتَين من هذه المسابقة؟",
+      "removeProblemsMessage_few": "هل أنت متأكد أنك تريد إزالة {{count}} مسائل محددة من هذه المسابقة؟",
+      "removeProblemsMessage_many": "هل أنت متأكد أنك تريد إزالة {{count}} مسألةً محددة من هذه المسابقة؟",
+      "removeProblemsMessage_other": "هل أنت متأكد أنك تريد إزالة {{count}} مسألة محددة من هذه المسابقة؟"
     },
     "create": {
       "title": "إنشاء مسابقة جديدة",

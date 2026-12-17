@@ -3,6 +3,8 @@ import { Alert, Box, CircularProgress, Pagination, Paper, Typography } from '@mu
 import { MessagesSquare } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getApiErrorMessage, toDisplayError } from '../../utils/apiError';
+import { notify } from '../common/notifications';
+import { Button } from '../ui/button/Button';
 import {
   addComment,
   deleteComment,
@@ -27,7 +29,6 @@ export const ProblemDiscussion = ({ problemId }: ProblemDiscussionProps) => {
   const [comments, setComments] = useState<ProblemComment[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -65,25 +66,29 @@ export const ProblemDiscussion = ({ problemId }: ProblemDiscussionProps) => {
   };
 
   // Errors are re-thrown so the composer / confirm dialog that started the
-  // action can show them right where the user is, and keep what they typed.
+  // action shows them (once, as a toast) and keeps what the user typed.
+  // The success message is shown here, as soon as the backend confirmed;
+  // a failed refresh afterwards is reported separately and never turns the
+  // saved message into a "failed" one.
   const run = async (
     action: () => Promise<unknown>,
     fallbackKey: string,
+    successKey: string,
     jumpToLastPage = false,
   ) => {
-    setActionError(null);
     try {
       await action();
     } catch (err: unknown) {
       throw toDisplayError(err, t(fallbackKey));
     }
+    notify.success(t(successKey));
     try {
       const updated = await getDiscussion(problemId);
       setComments(updated);
       // Comments are oldest-first, so a new top-level comment lands on the last page.
       if (jumpToLastPage) setPage(Math.max(1, Math.ceil(updated.length / PAGE_SIZE)));
     } catch (err: unknown) {
-      setActionError(getApiErrorMessage(err, t('discussion.loadError')));
+      notify.apiError(err, t('discussion.loadError'));
     }
   };
 
@@ -91,6 +96,7 @@ export const ProblemDiscussion = ({ problemId }: ProblemDiscussionProps) => {
     run(
       () => addComment(problemId, { body: body || undefined, photoFileKey: photo ?? undefined }),
       'discussion.postError',
+      'discussion.notify.posted',
       true,
     );
 
@@ -103,16 +109,22 @@ export const ProblemDiscussion = ({ problemId }: ProblemDiscussionProps) => {
           parentCommentId: parentId,
         }),
       'discussion.postError',
+      'discussion.notify.replied',
     );
 
   const handleEdit = (commentId: number, body: string, photo: string | null) =>
     run(
       () => updateComment(commentId, { body: body || undefined, photoFileKey: photo ?? undefined }),
       'discussion.editError',
+      'discussion.notify.edited',
     );
 
   const handleDelete = (commentId: number) =>
-    run(() => deleteComment(commentId), 'discussion.deleteError');
+    run(
+      () => deleteComment(commentId),
+      'discussion.deleteError',
+      'discussion.notify.deleted',
+    );
 
   return (
     <Box id="problem-discussion" sx={{ mt: 5, scrollMarginTop: 80 }}>
@@ -138,18 +150,20 @@ export const ProblemDiscussion = ({ problemId }: ProblemDiscussionProps) => {
         />
       </Paper>
 
-      {actionError && (
-        <Alert severity="error" sx={{ mb: 2, borderRadius: '12px' }} onClose={() => setActionError(null)}>
-          {actionError}
-        </Alert>
-      )}
-
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
           <CircularProgress size={28} sx={{ color: '#8B1D23' }} />
         </Box>
       ) : loadError ? (
-        <Alert severity="error" sx={{ borderRadius: '12px' }}>
+        <Alert
+          severity="error"
+          sx={{ borderRadius: '12px' }}
+          action={
+            <Button variantType="ghost" type="button" onClick={() => void load()}>
+              {t('common.retry')}
+            </Button>
+          }
+        >
           {loadError}
         </Alert>
       ) : comments.length === 0 ? (

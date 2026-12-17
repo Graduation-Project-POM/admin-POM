@@ -10,7 +10,6 @@ import {
   ListItemText,
   Divider,
   CircularProgress,
-  Alert,
 } from '@mui/material';
 import { UserPlus } from 'lucide-react';
 import { ModalWrapper } from '../../../components/common/modal/ModalWrapper';
@@ -23,6 +22,9 @@ import type { StudentOption } from '../../../services/studentService';
 import type { GroupStudent } from '../../../types/group';
 import { getApiErrorMessage, toDisplayError } from '../../../utils/apiError';
 import { ConfirmationModal } from '../../../components/common/modal/ConfirmationModal';
+import { ErrorState } from '../../../components/common/states';
+import { notify } from '../../../components/common/notifications';
+import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { brand, neutral } from '../../../theme';
 
 interface MembersProps {
@@ -38,14 +40,16 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
   const [allStudents, setAllStudents] = useState<StudentOption[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Loading the list failed (shown in place, with a retry). Action failures are toasts.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const { run, pending: adding } = useAsyncAction();
   // The member whose removal is waiting for confirmation.
   const [removeTarget, setRemoveTarget] = useState<GroupStudent | null>(null);
 
   const loadData = useCallback(async () => {
     if (!group) return;
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const [m, s] = await Promise.all([
         groupService.getStudents(Number(group.id)),
@@ -54,7 +58,7 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
       setMembers(m);
       setAllStudents(s);
     } catch (err) {
-      setError(getApiErrorMessage(err, t('group.members.loadFailed', 'Failed to load members')));
+      setLoadError(getApiErrorMessage(err, t('group.members.loadFailed', 'Failed to load members')));
     } finally {
       setLoading(false);
     }
@@ -72,27 +76,28 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
 
   const handleAdd = async () => {
     if (!group || selectedIds.length === 0) return;
-    setError(null);
-    try {
-      await groupService.addStudents(Number(group.id), selectedIds);
-      setSelectedIds([]);
-      await loadData();
-      onMembersChanged?.();
-    } catch (err) {
-      setError(getApiErrorMessage(err, t('group.members.addFailed', 'Failed to add members')));
-    }
+    const count = selectedIds.length;
+    const result = await run(() => groupService.addStudents(Number(group.id), selectedIds), {
+      errorFallback: t('group.members.addFailed', 'Failed to add members'),
+      success: t('group.notify.membersAdded', { count }),
+    });
+    // On failure the selection is kept so it can be corrected and retried.
+    if (!result.ok) return;
+    setSelectedIds([]);
+    void loadData();
+    onMembersChanged?.();
   };
 
-  // Runs from the confirmation dialog, which shows a failure inline.
+  // Runs from the confirmation dialog, which stays open and toasts a failure.
   const handleRemove = async (studentId: number) => {
     if (!group) return;
-    setError(null);
     try {
       await groupService.removeStudent(Number(group.id), studentId);
     } catch (err) {
       throw toDisplayError(err, t('group.members.removeFailed', 'Failed to remove member'));
     }
-    await loadData();
+    notify.success(t('group.notify.memberRemoved'));
+    void loadData();
     onMembersChanged?.();
   };
 
@@ -104,12 +109,21 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
       onClose={onClose}
       title={t('group.members.title', { title: group.title })}
       maxWidth="sm"
+      busy={adding}
     >
       <Box sx={{ mt: 1 }}>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
-            {error}
-          </Alert>
+        {loadError && (
+          <Box sx={{ mb: 2 }}>
+            <ErrorState
+              message={loadError}
+              onClose={() => setLoadError(null)}
+              action={
+                <Button variantType="ghost" type="button" onClick={() => void loadData()}>
+                  {t('common.retry')}
+                </Button>
+              }
+            />
+          </Box>
         )}
 
         {loading ? (
@@ -172,9 +186,10 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
             <Button
               variantType="default"
-              onClick={handleAdd}
+              onClick={() => void handleAdd()}
               startIcon={<UserPlus size={16} />}
               disabled={selectedIds.length === 0}
+              loading={adding}
             >
               {t('buttons.add')}
             </Button>
@@ -182,7 +197,7 @@ const Members = ({ open, onClose, group, onMembersChanged }: MembersProps) => {
         </Box>
 
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 4 }}>
-          <Button variantType="outline" onClick={onClose}>
+          <Button variantType="outline" onClick={onClose} disabled={adding}>
             {t('buttons.close')}
           </Button>
         </Box>

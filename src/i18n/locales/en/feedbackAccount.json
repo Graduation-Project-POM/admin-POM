@@ -1,0 +1,40 @@
+{
+  "admin": {
+    "approvals": {
+      "notify": {
+        "approved": "{{name}} was approved.",
+        "rejected": "The request from {{name}} was rejected.",
+        "deleted_one": "1 account deleted.",
+        "deleted_other": "{{count}} accounts deleted."
+      }
+    },
+    "dashboard": {
+      "pendingApprovals": {
+        "approved": "Student approved."
+      }
+    }
+  },
+  "reports": {
+    "filterOptionsFailed": "The filter options could not be loaded.",
+    "export": {
+      "done": "The file was downloaded."
+    }
+  },
+  "profile": {
+    "notify": {
+      "specializationLoadFailed": "Your specialization could not be loaded.",
+      "statsLoadFailed": "Your statistics could not be loaded."
+    }
+  },
+  "settings": {
+    "validation": {
+      "currentPasswordWrong": "The current password is not correct."
+    },
+    "sessions": {
+      "ended": "The device was signed out."
+    }
+  },
+  "signup": {
+    "fieldRequired": "This field is required."
+  }
+}

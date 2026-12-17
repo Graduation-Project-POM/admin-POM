@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { contestService } from "../services/contestService";
 import { getApiErrorMessage } from "../utils/apiError";
+import i18n from "../i18n";
 import type {
   Contest,
   CreateContestInput,
@@ -18,7 +19,7 @@ export function useContests() {
     try {
       setContests(await contestService.getAll());
     } catch (err) {
-      setError(getApiErrorMessage(err, "Failed to load contests"));
+      setError(getApiErrorMessage(err, i18n.t("contest.errors.loadFailed", "Failed to load contests")));
     } finally {
       setLoading(false);
     }
@@ -28,6 +29,8 @@ export function useContests() {
     void reload();
   }, [reload]);
 
+  // create/update refresh the list afterwards; `reload` never throws, so a
+  // rejection from them always means the change itself failed.
   const create = useCallback(
     async (input: CreateContestInput) => {
       await contestService.create(input);

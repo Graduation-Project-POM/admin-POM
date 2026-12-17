@@ -13,6 +13,8 @@ interface FormFieldProps {
   name: string;
   value: string | number | boolean;
   onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  /** Called when the field loses focus (used for real-time validation). */
+  onBlur?: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   type?: string;
   placeholder?: string;
   required?: boolean;
@@ -45,6 +47,7 @@ export const FormField: React.FC<FormFieldProps> = ({
   name,
   value,
   onChange,
+  onBlur,
   type = 'text',
   placeholder,
   required = false,
@@ -80,6 +83,7 @@ export const FormField: React.FC<FormFieldProps> = ({
         type={inputType}
         value={value}
         onChange={onChange}
+        onBlur={onBlur}
         placeholder={placeholder}
         required={required && nativeRequired}
         error={error}

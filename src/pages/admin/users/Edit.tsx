@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
-import { Box, Alert, Chip, Switch } from "@mui/material";
+import { useEffect, useMemo, useState } from "react";
+import { Box, Chip, Switch } from "@mui/material";
 import { ModalWrapper } from "../../../components/common/modal/ModalWrapper";
 import { Button } from "../../../components/ui/button/Button";
 import { FormField } from "../../../components/ui/Forms/FormField";
 import { Label } from "../../../components/ui/label/Label";
 import { useTranslation } from "react-i18next";
 import { updateUser, roleNameToId, requestUserEmailChange, type BackendUser } from "../../../services/userService";
-import { getApiErrorCode, getApiErrorMessage } from "../../../utils/apiError";
+import { useAsyncAction } from "../../../hooks/useAsyncAction";
+import { useFormValidation, type ValidationRules } from "../../../hooks/useFormValidation";
 import { isPhoneTaken, normalizePhone } from "../../../utils/phone";
 import { brand, statusTone } from '../../../theme';
 
@@ -72,51 +73,42 @@ const emptyForm: UserFormData = {
 
 const emptyPasswords: PasswordFields = { password: "", confirmPassword: "" };
 
-type FieldErrors = Partial<Record<FormKey, string>>;
+type FormValues = UserFormData & PasswordFields;
+const FORM_FIELDS: FormKey[] = [...(Object.keys(emptyForm) as (keyof UserFormData)[]), "password", "confirmPassword"];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_RE = /^[+0-9][0-9\s\-()]{6,}$/;
 
 const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUserModalProps) => {
   const { t } = useTranslation();
   const [formData, setFormData] = useState<UserFormData>(userData || emptyForm);
   const [passwords, setPasswords] = useState<PasswordFields>(emptyPasswords);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [errors, setErrors] = useState<FieldErrors>({});
+  const { run, pending: submitting } = useAsyncAction();
+  const emailChange = useAsyncAction();
   const emailEditable = Boolean(userData?.emailUnconfirmed);
   // E-mail change for an account in use (OD-57): a link goes to the new address.
   const [emailChangeOpen, setEmailChangeOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
-  const [emailChangeSending, setEmailChangeSending] = useState(false);
-  const [emailChangeResult, setEmailChangeResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [newEmailError, setNewEmailError] = useState<string | null>(null);
 
   const sendEmailChange = async () => {
     if (!userData) return;
     const address = newEmail.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-      setEmailChangeResult({ ok: false, text: t("admin.users.form.validation.emailInvalid") });
+    if (!EMAIL_RE.test(address)) {
+      setNewEmailError(t("admin.users.form.validation.emailInvalid"));
       return;
     }
-    setEmailChangeSending(true);
-    setEmailChangeResult(null);
-    try {
-      await requestUserEmailChange(userData.id, address);
-      setEmailChangeResult({ ok: true, text: t("admin.users.emailChange.sent") });
+    const result = await emailChange.run(() => requestUserEmailChange(userData.id, address), {
+      errorFallback: t("admin.users.emailChange.failed"),
+      success: t("admin.users.emailChange.sent"),
+      fields: ["newEmail"],
+      fieldAliases: { email: "newEmail" },
+      onFieldErrors: (fe) => setNewEmailError(fe.newEmail ?? null),
+    });
+    if (result.ok) {
       setNewEmail("");
       setEmailChangeOpen(false);
-    } catch (err) {
-      setEmailChangeResult({ ok: false, text: getApiErrorMessage(err, t("admin.users.emailChange.failed")) });
-    } finally {
-      setEmailChangeSending(false);
     }
   };
-
-  // Refill every time the form opens, so cancelled changes don't come back.
-  useEffect(() => {
-    if (!open) return;
-    if (userData) setFormData(userData);
-    setPasswords(emptyPasswords);
-    setErrors({});
-    setError(null);
-  }, [open, userData]);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
@@ -130,8 +122,6 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
         [name]: value,
       }));
     }
-    // Clear that field's error as the user corrects it.
-    setErrors((prev) => ({ ...prev, [name]: undefined }));
   };
 
   const handleSwitchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -142,84 +132,95 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
   };
 
   const handleClose = () => {
+    if (submitting || emailChange.pending) return;
     setPasswords(emptyPasswords);
-    setError(null);
-    setErrors({});
+    validation.reset();
     onClose();
   };
 
-  // Per-field validation (mirrors the backend AdminUpdateUserDTO rules).
-  const validate = (): FieldErrors => {
-    const e: FieldErrors = {};
+  // Per-field rules (mirror the backend AdminUpdateUserDTO), checked as the user
+  // leaves each field and live after that; no requests are made for them.
+  const values = useMemo<FormValues>(() => ({ ...formData, ...passwords }), [formData, passwords]);
+  const rules = useMemo<ValidationRules<FormValues>>(() => {
     const v = (s: string | undefined) => (s ?? "").trim();
+    return {
+      firstName: (x) =>
+        !v(x) ? t("admin.users.form.validation.firstNameRequired")
+        : v(x).length < 2 ? t("admin.users.form.validation.firstNameShort") : undefined,
+      lastName: (x) =>
+        !v(x) ? t("admin.users.form.validation.lastNameRequired")
+        : v(x).length < 2 ? t("admin.users.form.validation.lastNameShort") : undefined,
+      userName: (x) =>
+        !v(x) ? t("admin.users.form.validation.userNameRequired")
+        : v(x).length < 4 ? t("admin.users.form.validation.userNameShort") : undefined,
+      // Read-only unless unconfirmed: the stored address is sent back unchanged.
+      email: (x) =>
+        !emailEditable ? undefined
+        : !v(x) ? t("admin.users.form.validation.emailRequired")
+        : !EMAIL_RE.test(v(x)) ? t("admin.users.form.validation.emailInvalid") : undefined,
+      phone: (x, all) =>
+        v(x) && !PHONE_RE.test(v(x)) ? t("admin.users.form.validation.phoneInvalid")
+        : isPhoneTaken(x, existingUsers, all.id) ? t("admin.users.form.validation.phoneTaken") : undefined,
+      role: (x) => (!x ? t("admin.users.form.validation.roleRequired") : undefined),
+      // Optional here; only checked when the admin is resetting the password.
+      password: (x, all) =>
+        (x || all.confirmPassword) && x.length < 8 ? t("admin.users.form.validation.passwordShort") : undefined,
+      confirmPassword: (x, all) =>
+        !(all.password || x) ? undefined
+        : !x ? t("admin.users.form.validation.confirmPasswordRequired")
+        : x !== all.password ? t("admin.users.form.passwordMismatch") : undefined,
+    };
+  }, [t, existingUsers, emailEditable]);
+  const validation = useFormValidation(values, rules);
+  const { errors } = validation;
+  const resetValidation = validation.reset;
 
-    if (!v(formData.firstName)) e.firstName = t("admin.users.form.validation.firstNameRequired");
-    else if (v(formData.firstName).length < 2) e.firstName = t("admin.users.form.validation.firstNameShort");
+  // Refill every time the form opens, so cancelled changes don't come back.
+  useEffect(() => {
+    if (!open) return;
+    if (userData) setFormData(userData);
+    setPasswords(emptyPasswords);
+    setNewEmail("");
+    setNewEmailError(null);
+    setEmailChangeOpen(false);
+    resetValidation();
+  }, [open, userData, resetValidation]);
 
-    if (!v(formData.lastName)) e.lastName = t("admin.users.form.validation.lastNameRequired");
-    else if (v(formData.lastName).length < 2) e.lastName = t("admin.users.form.validation.lastNameShort");
-
-    if (!v(formData.userName)) e.userName = t("admin.users.form.validation.userNameRequired");
-    else if (v(formData.userName).length < 4) e.userName = t("admin.users.form.validation.userNameShort");
-
-    if (!emailEditable) {
-      // Read-only: the stored address is sent back unchanged.
-    } else if (!v(formData.email)) e.email = t("admin.users.form.validation.emailRequired");
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v(formData.email)))
-      e.email = t("admin.users.form.validation.emailInvalid");
-
-    if (v(formData.phone) && !/^[+0-9][0-9\s\-()]{6,}$/.test(v(formData.phone)))
-      e.phone = t("admin.users.form.validation.phoneInvalid");
-    else if (isPhoneTaken(formData.phone, existingUsers, formData.id))
-      e.phone = t("admin.users.form.validation.phoneTaken");
-
-    if (!formData.role) e.role = t("admin.users.form.validation.roleRequired");
-
-    // Password is optional here; only validate when the admin is resetting it.
-    if (passwords.password || passwords.confirmPassword) {
-      if (passwords.password.length < 8) e.password = t("admin.users.form.validation.passwordShort");
-      if (!passwords.confirmPassword) e.confirmPassword = t("admin.users.form.validation.confirmPasswordRequired");
-      else if (passwords.confirmPassword !== passwords.password)
-        e.confirmPassword = t("admin.users.form.passwordMismatch");
-    }
-
-    return e;
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    if (submitting || !validation.validateAll()) return;
 
-    const validationErrors = validate();
-    setErrors(validationErrors);
-    if (Object.keys(validationErrors).length > 0) return;
-
-    setSubmitting(true);
-    try {
-      await updateUser(formData.id, {
-        firstName: formData.firstName,
-        middleName: formData.middleName || "",
-        lastName: formData.lastName,
-        userName: formData.userName,
-        // An address in use can't be edited here; always send the stored one back.
-        email: emailEditable ? formData.email.trim() : (userData?.email ?? formData.email),
-        phoneNumber: normalizePhone(formData.phone) ?? undefined,
-        gender: formData.gender || undefined,
-        profileImageUrl: formData.profileImageUrl || "",
-        // Only send the role when it changed.
-        roleID: formData.role !== userData?.role ? roleNameToId(formData.role) : undefined,
-        isActive: formData.isActive,
-        newPassword: passwords.password || undefined,
-      });
-      onSuccess?.();
-      handleClose();
-    } catch (err) {
-      if (getApiErrorCode(err) === "PHONE_EXISTS")
-        setErrors((prev) => ({ ...prev, phone: t("admin.users.form.validation.phoneTaken") }));
-      else setError(getApiErrorMessage(err, t("admin.users.form.saveError")));
-    } finally {
-      setSubmitting(false);
-    }
+    const result = await run(
+      () =>
+        updateUser(formData.id, {
+          firstName: formData.firstName,
+          middleName: formData.middleName || "",
+          lastName: formData.lastName,
+          userName: formData.userName,
+          // An address in use can't be edited here; always send the stored one back.
+          email: emailEditable ? formData.email.trim() : (userData?.email ?? formData.email),
+          phoneNumber: normalizePhone(formData.phone) ?? undefined,
+          gender: formData.gender || undefined,
+          profileImageUrl: formData.profileImageUrl || "",
+          // Only send the role when it changed.
+          roleID: formData.role !== userData?.role ? roleNameToId(formData.role) : undefined,
+          isActive: formData.isActive,
+          newPassword: passwords.password || undefined,
+        }),
+      {
+        errorFallback: t("admin.users.form.saveError"),
+        success: t("admin.users.notify.updated"),
+        fields: FORM_FIELDS,
+        fieldAliases: { phoneNumber: "phone", roleID: "role", newPassword: "password" },
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
+    if (!result.ok) return; // The form stays open with everything entered.
+    onSuccess?.();
+    setPasswords(emptyPasswords);
+    validation.reset();
+    onClose();
   };
 
   const fields: FieldConfig[] = [
@@ -281,13 +282,14 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
       : (formData[name as keyof UserFormData] ?? "");
 
   return (
-    <ModalWrapper open={open} onClose={handleClose} title={t("admin.users.form.editTitle")} maxWidth="md">
+    <ModalWrapper
+      open={open}
+      onClose={handleClose}
+      title={t("admin.users.form.editTitle")}
+      maxWidth="md"
+      busy={submitting || emailChange.pending}
+    >
       <form onSubmit={handleSubmit} noValidate>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
-          </Alert>
-        )}
         {emailEditable && (
           <Chip
             label={t("admin.users.emailNotVerified")}
@@ -330,6 +332,7 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
                 name={field.name}
                 value={valueOf(field.name) as string}
                 onChange={handleChange}
+                onBlur={validation.handleBlur}
                 required={field.required}
                 placeholder={field.placeholder}
                 options={field.options}
@@ -338,17 +341,13 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
                 helperText={errors[field.name] ?? field.helperText}
                 disabled={field.disabled}
                 inputDir={field.type === "email" ? "ltr" : undefined}
+                nativeRequired={false}
               />
             ),
           )}
         </Box>
         {!emailEditable && userData && (
           <Box sx={{ mt: 3 }}>
-            {emailChangeResult && (
-              <Alert severity={emailChangeResult.ok ? "info" : "error"} sx={{ mb: 2 }}>
-                {emailChangeResult.text}
-              </Alert>
-            )}
             {emailChangeOpen ? (
               <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start", flexWrap: "wrap" }}>
                 <Box sx={{ flex: "1 1 260px" }}>
@@ -357,30 +356,31 @@ const Edit = ({ open, onClose, userData, onSuccess, existingUsers = [] }: EditUs
                     label={t("admin.users.emailChange.newAddress")}
                     name="newEmail"
                     value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                    helperText={t("admin.users.emailChange.hint")}
+                    onChange={(e) => { setNewEmail(e.target.value); setNewEmailError(null); }}
+                    error={!!newEmailError}
+                    helperText={newEmailError ?? t("admin.users.emailChange.hint")}
                     autoComplete="off"
                     inputDir="ltr"
                   />
                 </Box>
                 <Box sx={{ display: "flex", gap: 1, pt: 3.5 }}>
-                  <Button variantType="default" type="button" onClick={sendEmailChange} disabled={emailChangeSending || !newEmail.trim()}>
-                    {emailChangeSending ? t("common.loading") : t("admin.users.emailChange.send")}
+                  <Button variantType="default" type="button" onClick={() => void sendEmailChange()} loading={emailChange.pending} disabled={!newEmail.trim()}>
+                    {t("admin.users.emailChange.send")}
                   </Button>
-                  <Button variantType="outline" type="button" onClick={() => { setEmailChangeOpen(false); setNewEmail(""); }}>
+                  <Button variantType="outline" type="button" disabled={emailChange.pending} onClick={() => { setEmailChangeOpen(false); setNewEmail(""); setNewEmailError(null); }}>
                     {t("buttons.cancel")}
                   </Button>
                 </Box>
               </Box>
             ) : (
-              <Button variantType="outline" type="button" onClick={() => { setEmailChangeOpen(true); setEmailChangeResult(null); }}>
+              <Button variantType="outline" type="button" onClick={() => setEmailChangeOpen(true)}>
                 {t("admin.users.emailChange.open")}
               </Button>
             )}
           </Box>
         )}
-        <Button sx={{ mt: 3 }} variantType="default" type="submit" disabled={submitting}>
-          {submitting ? t("common.loading") : t("buttons.edit")}
+        <Button sx={{ mt: 3 }} variantType="default" type="submit" loading={submitting}>
+          {t("buttons.edit")}
         </Button>
       </form>
     </ModalWrapper>

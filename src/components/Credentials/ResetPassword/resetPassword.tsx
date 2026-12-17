@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Box, Button, TextField, Typography, Paper, Container, Alert, Link,
   InputAdornment, IconButton, CircularProgress,
@@ -11,7 +11,8 @@ import {
   formStyles, textFieldStyles, buttonStyles, linkStyles,
 } from "../authStyle";
 import { activateAccount, getLinkStatus, resetPassword } from "../../../services/authService";
-import { getApiErrorMessage } from "../../../utils/apiError";
+import { useAsyncAction } from "../../../hooks/useAsyncAction";
+import { useFormValidation, type ValidationRules } from "../../../hooks/useFormValidation";
 import { LanguageToggle } from "../../common/LanguageToggle";
 
 /**
@@ -51,38 +52,41 @@ export default function ResetPassword({ mode = "reset" }: { mode?: "reset" | "ac
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [success, setSuccess] = useState(false);
+  const { run, pending: loading } = useAsyncAction();
+
+  const values = useMemo(() => ({ password, confirmPassword }), [password, confirmPassword]);
+  const rules = useMemo<ValidationRules<{ password: string; confirmPassword: string }>>(() => ({
+    password: (v) =>
+      !v ? t("resetPassword.allFieldsRequired")
+      : v.length < 8 ? t("resetPassword.passwordShortError") : undefined,
+    confirmPassword: (v, all) =>
+      !v ? t("resetPassword.allFieldsRequired")
+      : v !== all.password ? t("resetPassword.passwordMismatchError") : undefined,
+  }), [t]);
+  const validation = useFormValidation(values, rules);
+  const { errors } = validation;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
+    if (loading || success || !validation.validateAll()) return;
 
-    if (!password || !confirmPassword) {
-      setError(t("resetPassword.allFieldsRequired"));
-      return;
-    }
-    if (password.length < 8) {
-      setError(t("resetPassword.passwordShortError"));
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError(t("resetPassword.passwordMismatchError"));
-      return;
-    }
-
-    setLoading(true);
-    try {
-      if (mode === "activate") await activateAccount(token, password);
-      else await resetPassword({ token, newPassword: password });
-      setSuccess(t(`${k}.successMessage`));
-      setTimeout(() => navigate("/credentials/login"), 3000);
-    } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t(`${k}.resetFailed`)));
-    } finally {
-      setLoading(false);
-    }
+    const result = await run(
+      async () => {
+        if (mode === "activate") await activateAccount(token, password);
+        else await resetPassword({ token, newPassword: password });
+      },
+      {
+        errorFallback: t(`${k}.resetFailed`),
+        success: t(`${k}.successMessage`),
+        fields: ["password", "confirmPassword"],
+        fieldAliases: { newPassword: "password" },
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
+    if (!result.ok) return; // The entered passwords stay; the user can retry.
+    setSuccess(true);
+    setTimeout(() => navigate("/credentials/login"), 3000);
   };
 
   const visibilityAdornment = (shown: boolean, toggle: () => void) => ({
@@ -143,53 +147,48 @@ export default function ResetPassword({ mode = "reset" }: { mode?: "reset" | "ac
             </Box>
           ) : (
             <>
-              {error && (
-                <Alert severity="error" sx={{ width: "100%", mb: 2 }}>
-                  {error}
-                </Alert>
-              )}
-
               {success && (
                 <Alert severity="success" sx={{ width: "100%", mb: 2 }}>
-                  {success}
+                  {t(`${k}.successMessage`)}
                 </Alert>
               )}
 
-              <Box component="form" onSubmit={handleSubmit} sx={formStyles}>
+              <Box component="form" onSubmit={handleSubmit} sx={formStyles} noValidate>
                 <TextField
                   margin="normal" required fullWidth autoFocus
-                  name="password" id="password" autoComplete="new-password"
+                  name="password" id="field-password" autoComplete="new-password"
                   label={t("resetPassword.newPasswordLabel")}
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  onBlur={validation.handleBlur}
+                  error={!!errors.password}
                   sx={textFieldStyles}
-                  helperText={t("signup.passwordHelper")}
-                  disabled={Boolean(success)}
+                  helperText={errors.password ?? t("signup.passwordHelper")}
+                  disabled={success}
                   slotProps={visibilityAdornment(showPassword, () => setShowPassword(!showPassword))}
                 />
 
                 <TextField
                   margin="normal" required fullWidth
-                  name="confirmPassword" id="confirmPassword" autoComplete="new-password"
+                  name="confirmPassword" id="field-confirmPassword" autoComplete="new-password"
                   label={t("resetPassword.confirmPasswordLabel")}
                   type={showConfirmPassword ? "text" : "password"}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
+                  onBlur={validation.handleBlur}
+                  error={!!errors.confirmPassword}
+                  helperText={errors.confirmPassword}
                   sx={textFieldStyles}
-                  disabled={Boolean(success)}
+                  disabled={success}
                   slotProps={visibilityAdornment(showConfirmPassword, () => setShowConfirmPassword(!showConfirmPassword))}
                 />
 
                 <Button
                   type="submit" fullWidth variant="contained"
-                  sx={buttonStyles} disabled={loading || Boolean(success)}
+                  sx={buttonStyles} loading={loading} disabled={success}
                 >
-                  {loading ? (
-                    <CircularProgress size={24} color="inherit" />
-                  ) : (
-                    t(`${k}.resetButton`)
-                  )}
+                  {t(`${k}.resetButton`)}
                 </Button>
               </Box>
             </>

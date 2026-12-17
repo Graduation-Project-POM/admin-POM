@@ -30,7 +30,8 @@
       "removeProblemTitle": "Remove Problem",
       "removeProblemMessage": "Are you sure you want to remove this problem from the contest?",
       "removeProblemsTitle": "Remove Problems",
-      "removeProblemsMessage": "Are you sure you want to remove {{count}} selected problems from this contest?"
+      "removeProblemsMessage_one": "Are you sure you want to remove the selected problem from this contest?",
+      "removeProblemsMessage_other": "Are you sure you want to remove {{count}} selected problems from this contest?"
     },
     "create": {
       "title": "Create New Contest",

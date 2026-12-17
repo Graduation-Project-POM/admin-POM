@@ -1,0 +1,44 @@
+{
+  "admin": {
+    "approvals": {
+      "notify": {
+        "approved": "تمت الموافقة على {{name}}.",
+        "rejected": "تم رفض طلب {{name}}.",
+        "deleted_zero": "لم يُحذف أي حساب.",
+        "deleted_one": "تم حذف حساب واحد.",
+        "deleted_two": "تم حذف حسابَين.",
+        "deleted_few": "تم حذف {{count}} حسابات.",
+        "deleted_many": "تم حذف {{count}} حسابًا.",
+        "deleted_other": "تم حذف {{count}} حساب."
+      }
+    },
+    "dashboard": {
+      "pendingApprovals": {
+        "approved": "تمت الموافقة على الطالب."
+      }
+    }
+  },
+  "reports": {
+    "filterOptionsFailed": "تعذّر تحميل خيارات التصفية.",
+    "export": {
+      "done": "تم تنزيل الملف."
+    }
+  },
+  "profile": {
+    "notify": {
+      "specializationLoadFailed": "تعذّر تحميل تخصصك.",
+      "statsLoadFailed": "تعذّر تحميل إحصائياتك."
+    }
+  },
+  "settings": {
+    "validation": {
+      "currentPasswordWrong": "كلمة المرور الحالية غير صحيحة."
+    },
+    "sessions": {
+      "ended": "تم تسجيل خروج الجهاز."
+    }
+  },
+  "signup": {
+    "fieldRequired": "هذا الحقل مطلوب."
+  }
+}

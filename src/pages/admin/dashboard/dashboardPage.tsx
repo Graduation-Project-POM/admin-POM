@@ -43,6 +43,7 @@ import { EmptyState, ErrorState, LoadingState } from "../../../components/common
 import { dashboardService, type AdminDashboardData } from "../../../services/dashboardService";
 import { studentService } from "../../../services/studentService";
 import { getApiErrorMessage } from "../../../utils/apiError";
+import { notify } from "../../../components/common/notifications";
 import { brand, neutral } from '../../../theme';
 import { notifyApprovalsChanged } from "../../../hooks/usePendingApprovals";
 
@@ -70,15 +71,18 @@ const AdminDashboard: React.FC = () => {
   }, []);
 
   const handleApprove = async (id: number) => {
+    if (approving !== null) return; // one approval at a time, no double clicks
     setApproving(id);
     try {
       await studentService.accept(id);
+      notify.success(t("admin.dashboard.pendingApprovals.approved"));
       notifyApprovalsChanged();
       setData((prev) =>
         prev ? { ...prev, pendingStudents: prev.pendingStudents.filter((s) => s.id !== id) } : prev,
       );
     } catch (err) {
-      setError(getApiErrorMessage(err, t("admin.dashboard.pendingApprovals.approveFailed", "Failed to approve")));
+      // A toast, not the page's load-error banner: the dashboard itself is fine.
+      notify.apiError(err, t("admin.dashboard.pendingApprovals.approveFailed", "Failed to approve"));
     } finally {
       setApproving(null);
     }
@@ -117,7 +121,15 @@ const AdminDashboard: React.FC = () => {
 
       {error && (
         <Box sx={{ mb: 3 }}>
-          <ErrorState message={error} onClose={() => setError(null)} />
+          <ErrorState
+            message={error}
+            onClose={() => setError(null)}
+            action={
+              <Button color="inherit" size="small" onClick={load}>
+                {t("common.retry")}
+              </Button>
+            }
+          />
         </Box>
       )}
 
@@ -183,7 +195,8 @@ const AdminDashboard: React.FC = () => {
                         variant="contained"
                         startIcon={<CheckCircle size={14} />}
                         onClick={() => handleApprove(student.id)}
-                        disabled={approving === student.id}
+                        disabled={approving !== null}
+                        loading={approving === student.id}
                         sx={approveButton}
                       >
                         {t("admin.dashboard.pendingApprovals.approve")}

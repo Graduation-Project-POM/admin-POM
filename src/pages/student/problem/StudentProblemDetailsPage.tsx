@@ -12,6 +12,7 @@ import { ArrowLeft, FileCode, Send, BookOpen, Eye, EyeOff, Users } from 'lucide-
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../../components/ui/button/Button';
 import { getApiErrorMessage } from '../../../utils/apiError';
+import { notify } from '../../../components/common/notifications';
 import {
   getProblemById,
   getStudentProblemSolutions,
@@ -96,6 +97,9 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
     } catch (err: unknown) {
       if (seq !== requestSeq.current) return;
       if (includeOthers) setOthersError(getApiErrorMessage(err, t('student.problemDetails.othersLoadError')));
+      // Refreshing the student's own list after a change: say so instead of
+      // silently showing the old list.
+      else if (!silent) notify.apiError(err, t('student.problemDetails.refreshFailed'));
     } finally {
       if (seq === requestSeq.current) setOthersLoading(false);
     }
@@ -139,6 +143,11 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
           {t('student.problemDetails.back')}
         </Button>
         <Typography>{error || t('student.problemDetails.notFound')}</Typography>
+        {error && (
+          <Button variantType="ghost" type="button" onClick={() => void load()} sx={{ mt: 2 }}>
+            {t('common.retry')}
+          </Button>
+        )}
       </Box>
     );
   }
@@ -269,7 +278,17 @@ const StudentProblemDetails = ({ problemId }: { problemId: number }) => {
               <CircularProgress size={28} sx={{ color: brand[500] }} />
             </Box>
           ) : othersError ? (
-            <Alert severity="error" sx={{ borderRadius: '12px' }}>{othersError}</Alert>
+            <Alert
+              severity="error"
+              sx={{ borderRadius: '12px' }}
+              action={
+                <Button variantType="ghost" type="button" onClick={() => void fetchSolutions(true)}>
+                  {t('common.retry')}
+                </Button>
+              }
+            >
+              {othersError}
+            </Alert>
           ) : !others || others.length === 0 ? (
             <Paper elevation={0} sx={{ p: 4, borderRadius: '16px', border: `1px dashed ${neutral[200]}`, textAlign: 'center', color: neutral[500] }}>
               <Typography variant="body2">{t('student.problemDetails.noOtherSolutions')}</Typography>

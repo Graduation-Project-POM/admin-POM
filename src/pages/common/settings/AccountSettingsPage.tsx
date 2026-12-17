@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert, Box, Button, Chip, CircularProgress, Paper, Stack, TextField, Typography,
 } from "@mui/material";
@@ -8,7 +8,18 @@ import {
   endSession, getSessions, logoutAllDevices, requestOwnEmailChange, type SessionInfo,
 } from "../../../services/authService";
 import { useAuth } from "../../../services/AuthContext";
-import { getApiErrorMessage } from "../../../utils/apiError";
+import { DisplayError, getApiErrorCode, getApiErrorMessage } from "../../../utils/apiError";
+import { notify } from "../../../components/common/notifications";
+import { useAsyncAction } from "../../../hooks/useAsyncAction";
+import { useFormValidation, type ValidationRules } from "../../../hooks/useFormValidation";
+
+// "emailPassword", not "currentPassword": the change-password form on this page already uses that field id.
+interface EmailChangeValues {
+  newEmail: string;
+  emailPassword: string;
+}
+const EMAIL_FIELDS: (keyof EmailChangeValues)[] = ["newEmail", "emailPassword"];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 import { neutral, radius } from "../../../theme";
 
 const sectionSx = {
@@ -23,14 +34,17 @@ export default function AccountSettingsPage() {
   const { t, i18n } = useTranslation();
   const { logout } = useAuth();
 
-  const [passwordDone, setPasswordDone] = useState("");
-
-  const [newEmail, setNewEmail] = useState("");
-  const [emailPassword, setEmailPassword] = useState("");
-  const [emailBusy, setEmailBusy] = useState(false);
-  const [emailResult, setEmailResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [emailValues, setEmailValues] = useState<EmailChangeValues>({ newEmail: "", emailPassword: "" });
+  const emailAction = useAsyncAction();
+  const emailBusy = emailAction.pending;
+  const emailRules = useMemo<ValidationRules<EmailChangeValues>>(() => ({
+    newEmail: (v) => (!EMAIL_RE.test(v.trim()) ? t("errors.INVALID_EMAIL") : undefined),
+    emailPassword: (v) => (!v ? t("errors.PASSWORD_REQUIRED") : undefined),
+  }), [t]);
+  const emailValidation = useFormValidation(emailValues, emailRules);
 
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
+  // Only for a failed load of the list (the section has nothing to show then).
   const [sessionsError, setSessionsError] = useState("");
   const [sessionBusy, setSessionBusy] = useState(false);
 
@@ -55,40 +69,49 @@ export default function AccountSettingsPage() {
 
   const submitEmailChange = async (e: React.FormEvent) => {
     e.preventDefault();
-    setEmailResult(null);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim())) {
-      setEmailResult({ ok: false, text: t("errors.INVALID_EMAIL") });
-      return;
-    }
-    if (!emailPassword) {
-      setEmailResult({ ok: false, text: t("errors.PASSWORD_REQUIRED") });
-      return;
-    }
-    setEmailBusy(true);
-    try {
-      await requestOwnEmailChange(newEmail.trim(), emailPassword);
-      // Neutral answer: never states whether the address is already used.
-      setEmailResult({ ok: true, text: t("settings.email.pending") });
-      setNewEmail("");
-      setEmailPassword("");
-    } catch (err) {
-      setEmailResult({ ok: false, text: getApiErrorMessage(err, t("settings.email.failed")) });
-    } finally {
-      setEmailBusy(false);
-    }
+    if (emailBusy || !emailValidation.validateAll()) return;
+    const result = await emailAction.run(
+      async () => {
+        try {
+          await requestOwnEmailChange(emailValues.newEmail.trim(), emailValues.emailPassword);
+        } catch (err) {
+          // Here INVALID_CREDENTIALS means the current password is wrong: mark that field.
+          if (getApiErrorCode(err) === "INVALID_CREDENTIALS") {
+            const message = t("settings.validation.currentPasswordWrong");
+            throw new DisplayError(message, { fieldErrors: { emailPassword: message }, cause: err });
+          }
+          throw err;
+        }
+      },
+      {
+        errorFallback: t("settings.email.failed"),
+        // Neutral answer: never states whether the address is already used.
+        success: t("settings.email.pending"),
+        fields: EMAIL_FIELDS,
+        fieldAliases: { email: "newEmail", currentPassword: "emailPassword" },
+        onFieldErrors: emailValidation.setServerErrors,
+      },
+    );
+    if (!result.ok) return; // The entered values stay.
+    setEmailValues({ newEmail: "", emailPassword: "" });
+    emailValidation.reset();
   };
 
   const signOutDevice = async (s: SessionInfo) => {
     if (s.isCurrent) return logout();
+    if (sessionBusy) return;
     setSessionBusy(true);
     try {
       await endSession(s.id);
-      await loadSessions();
+      notify.success(t("settings.sessions.ended"));
     } catch (err) {
-      setSessionsError(getApiErrorMessage(err, t("settings.sessions.endFailed")));
-    } finally {
+      notify.apiError(err, t("settings.sessions.endFailed"));
       setSessionBusy(false);
+      return;
     }
+    // Ended: refresh outside the try so a failed reload is not reported as a failed sign-out.
+    await loadSessions();
+    setSessionBusy(false);
   };
 
   const signOutEverywhere = async () => {
@@ -119,17 +142,8 @@ export default function AccountSettingsPage() {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {t("settings.password.hint")}
         </Typography>
-        {passwordDone && (
-          <Alert severity="success" sx={{ mb: 2 }} onClose={() => setPasswordDone("")}>
-            {passwordDone}
-          </Alert>
-        )}
-        <ChangePasswordForm
-          onDone={(message) => {
-            setPasswordDone(message);
-            void loadSessions();
-          }}
-        />
+        {/* The form shows its own success toast. Other devices were signed out: refresh the list. */}
+        <ChangePasswordForm onDone={() => void loadSessions()} />
       </Paper>
 
       <Paper elevation={0} sx={sectionSx}>
@@ -139,25 +153,26 @@ export default function AccountSettingsPage() {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {t("settings.email.hint")}
         </Typography>
-        {emailResult && (
-          <Alert severity={emailResult.ok ? "success" : "error"} sx={{ mb: 2 }}>
-            {emailResult.text}
-          </Alert>
-        )}
         <Box component="form" onSubmit={submitEmailChange} noValidate>
           <TextField
             margin="normal" fullWidth type="email" autoComplete="email"
-            label={t("settings.email.newLabel")} value={newEmail}
-            onChange={(e) => setNewEmail(e.target.value)}
+            id="field-newEmail" name="newEmail"
+            label={t("settings.email.newLabel")} value={emailValues.newEmail}
+            onChange={(e) => setEmailValues((v) => ({ ...v, newEmail: e.target.value }))}
+            onBlur={emailValidation.handleBlur}
+            error={!!emailValidation.errors.newEmail} helperText={emailValidation.errors.newEmail}
             slotProps={{ htmlInput: { dir: "ltr", maxLength: 256 } }}
           />
           <TextField
             margin="normal" fullWidth type="password" autoComplete="current-password"
-            label={t("changePassword.currentLabel")} value={emailPassword}
-            onChange={(e) => setEmailPassword(e.target.value)}
+            id="field-emailPassword" name="emailPassword"
+            label={t("changePassword.currentLabel")} value={emailValues.emailPassword}
+            onChange={(e) => setEmailValues((v) => ({ ...v, emailPassword: e.target.value }))}
+            onBlur={emailValidation.handleBlur}
+            error={!!emailValidation.errors.emailPassword} helperText={emailValidation.errors.emailPassword}
           />
-          <Button type="submit" variant="contained" sx={{ mt: 1 }} disabled={emailBusy}>
-            {emailBusy ? <CircularProgress size={20} color="inherit" /> : t("settings.email.submit")}
+          <Button type="submit" variant="contained" sx={{ mt: 1 }} loading={emailBusy}>
+            {t("settings.email.submit")}
           </Button>
         </Box>
       </Paper>
@@ -171,7 +186,15 @@ export default function AccountSettingsPage() {
             {t("settings.sessions.signOutAll")}
           </Button>
         </Box>
-        {sessionsError && <Alert severity="error" sx={{ mb: 2 }}>{sessionsError}</Alert>}
+        {sessionsError && (
+          <Alert
+            severity="error"
+            sx={{ mb: 2 }}
+            action={<Button color="inherit" size="small" onClick={() => void loadSessions()}>{t("common.retry")}</Button>}
+          >
+            {sessionsError}
+          </Alert>
+        )}
         {sessions === null && !sessionsError ? (
           <CircularProgress size={24} />
         ) : (

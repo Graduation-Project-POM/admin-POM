@@ -20,6 +20,7 @@ import { ReportFilters } from "./ReportFilters";
 import { ReportTable, ReportTableSkeleton } from "./ReportTable";
 import { DEFAULT_FILTERS, SEARCHABLE, SECTIONS, SECTION_FILTERS, SECTION_VIEWS } from "./reportConfig";
 import { exportLabels } from "./exportLabels";
+import { notify } from "../../../components/common/notifications";
 import { useFormat } from "./useFormat";
 import "./reports.css";
 
@@ -41,7 +42,6 @@ const ReportsPage = () => {
   const [options, setOptions] = useState<FilterOptions | null>(null);
   const [exporting, setExporting] = useState(false);
   const exportRunning = useRef(false); // state updates lag a double click; this does not
-  const [exportError, setExportError] = useState<string | null>(null);
   const [showDefinitions, setShowDefinitions] = useState(false);
   const [reload, setReload] = useState(0);
   // The URL updates asynchronously, and MUI ignores a click on the tab it believes is already selected. Without this, clicking
@@ -58,9 +58,16 @@ const ReportsPage = () => {
   // Filter drop-down values (admin-only endpoint).
   useEffect(() => {
     const controller = new AbortController();
-    reportService.filterOptions(controller.signal).then(setOptions).catch(() => setOptions(null));
+    reportService
+      .filterOptions(controller.signal)
+      .then(setOptions)
+      .catch((err) => {
+        setOptions(null);
+        // Cancelled on leaving the page: notify ignores that.
+        notify.apiError(err, t("reports.filterOptionsFailed"));
+      });
     return () => controller.abort();
-  }, []);
+  }, [t]);
 
   // Debounced search.
   useEffect(() => {
@@ -137,7 +144,6 @@ const ReportsPage = () => {
     if (report?.section !== section || exportRunning.current) return;
     exportRunning.current = true;
     setExporting(true);
-    setExportError(null);
     try {
       const values = t("reports.values", { returnObjects: true }) as Record<string, string>;
       const { blob, fileName } = await reportService.export(section, {
@@ -167,11 +173,12 @@ const ReportsPage = () => {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      notify.success(t("reports.export.done"));
     } catch (err) {
       // Show localised text only: the server's own messages are English and may carry technical detail.
       const code = axios.isAxiosError(err) ? (err.response?.data as { code?: string } | undefined)?.code : undefined;
-      const message = code === "EXPORT_TOO_LARGE" ? "tooLarge" : code === "PDF_TOO_LARGE" ? "pdfTooLarge" : "failed";
-      setExportError(t(`reports.export.${message}`));
+      if (axios.isAxiosError(err) && !err.response) notify.apiError(err, t("reports.export.failed")); // offline / server down
+      else notify.error(t(`reports.export.${code === "EXPORT_TOO_LARGE" ? "tooLarge" : code === "PDF_TOO_LARGE" ? "pdfTooLarge" : "failed"}`));
     } finally {
       exportRunning.current = false;
       setExporting(false);
@@ -222,7 +229,6 @@ const ReportsPage = () => {
         )}
       </Box>
 
-      {exportError && <Box sx={{ mb: 2 }}><ErrorState message={exportError} onClose={() => setExportError(null)} /></Box>}
 
       {error && !stale ? (
         <ErrorState message={error} action={<Button color="inherit" size="small" startIcon={<RefreshCw size={14} />} onClick={() => setReload((n) => n + 1)}>{t("reports.retry")}</Button>} />

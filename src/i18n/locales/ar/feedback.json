@@ -1,0 +1,20 @@
+{
+  "common": {
+    "retry": "إعادة المحاولة",
+    "saving": "جارٍ الحفظ..."
+  },
+  "admin": {
+    "users": {
+      "notify": {
+        "created": "تم إنشاء المستخدم.",
+        "updated": "تم تحديث المستخدم.",
+        "deleted_zero": "لم يُحذف أي مستخدم.",
+        "deleted_one": "تم حذف مستخدم واحد.",
+        "deleted_two": "تم حذف مستخدمَين.",
+        "deleted_few": "تم حذف {{count}} مستخدمين.",
+        "deleted_many": "تم حذف {{count}} مستخدمًا.",
+        "deleted_other": "تم حذف {{count}} مستخدم."
+      }
+    }
+  }
+}

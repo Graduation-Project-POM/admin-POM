@@ -1,0 +1,31 @@
+{
+  "student": {
+    "problems": {
+      "submit": {
+        "draftSaved": "Draft saved. Only you can see it."
+      }
+    },
+    "problemDetails": {
+      "refreshFailed": "Your change was saved, but the list could not be refreshed. Reload the page to see it.",
+      "notify": {
+        "published": "Solution published.",
+        "savedAsDraft": "Solution saved as a draft.",
+        "deleted": "Submission deleted."
+      }
+    },
+    "groupDetails": {
+      "notify": {
+        "solutionSubmitted": "Solution submitted.",
+        "solutionUpdated": "Solution updated."
+      }
+    }
+  },
+  "discussion": {
+    "notify": {
+      "posted": "Message posted.",
+      "replied": "Reply posted.",
+      "edited": "Message updated.",
+      "deleted": "Message deleted."
+    }
+  }
+}

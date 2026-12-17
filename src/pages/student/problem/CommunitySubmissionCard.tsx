@@ -4,7 +4,8 @@ import { Eye, EyeOff, Layers, Trash2, Trophy, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { MediaImage } from '../../../components/common/MediaImage';
 import { Button } from '../../../components/ui/button/Button';
-import { getApiErrorMessage, toDisplayError } from '../../../utils/apiError';
+import { toDisplayError } from '../../../utils/apiError';
+import { notify } from '../../../components/common/notifications';
 import { ConfirmationModal } from '../../../components/common/modal/ConfirmationModal';
 import {
   deleteBankSubmission,
@@ -35,35 +36,35 @@ export const CommunitySubmissionCard = ({ submission, source, onChanged, onMedia
   const isDraft = hasVisibility && submission.isPublished === false;
 
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const onPublishToggle = async () => {
-    setError(null);
+    if (busy) return;
     setBusy(true);
     try {
-      const next = !isDraft ? false : true; 
+      const next = !isDraft ? false : true;
       await setBankSubmissionVisibility(submission.id, next);
+      notify.success(t(next ? 'student.problemDetails.notify.published' : 'student.problemDetails.notify.savedAsDraft'));
       onChanged?.();
     } catch (err) {
-      setError(getApiErrorMessage(err, t('student.problemDetails.visibilityError')));
+      notify.apiError(err, t('student.problemDetails.visibilityError'));
     } finally {
       setBusy(false);
     }
   };
 
+  // Errors are re-thrown: the confirmation dialog stays open and shows them once.
   const onConfirmDelete = async () => {
-    setError(null);
     setBusy(true);
     try {
-      if (source === 'bank') await deleteBankSubmission(submission.id);
-      else await deleteContestSubmission(submission.id);
-      onChanged?.();
+      await (source === 'bank' ? deleteBankSubmission(submission.id) : deleteContestSubmission(submission.id));
     } catch (err) {
       throw toDisplayError(err, t('student.problemDetails.deleteError'));
     } finally {
       setBusy(false);
     }
+    notify.success(t('student.problemDetails.notify.deleted'));
+    onChanged?.();
   };
 
   return (
@@ -178,11 +179,6 @@ export const CommunitySubmissionCard = ({ submission, source, onChanged, onMedia
                 </Button>
               )}
             </Stack>
-          )}
-          {error && (
-            <Typography variant="caption" sx={{ color: statusTone.danger.solid, display: 'block', mt: 1 }}>
-              {error}
-            </Typography>
           )}
         </Box>
 

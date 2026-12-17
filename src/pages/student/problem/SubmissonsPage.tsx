@@ -365,7 +365,15 @@ export const MySubmissions: React.FC = () => {
       </FilterCard>
 
       {error && (
-        <ErrorState message={error} onClose={() => setError(null)} />
+        <ErrorState
+          message={error}
+          onClose={() => setError(null)}
+          action={
+            <Button variantType="ghost" type="button" onClick={() => void load()}>
+              {t('common.retry')}
+            </Button>
+          }
+        />
       )}
 
       {loading ? (

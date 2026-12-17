@@ -10,6 +10,8 @@ interface ButtonProps {
   endIcon?: React.ReactNode;
   fullWidth?: boolean;
   disabled?: boolean;
+  /** A request started by this button is running: spinner, and no second click. */
+  loading?: boolean;
   onClick?: () => void;
   sx?: object;
   size?: 'small' | 'medium' | 'large';
@@ -83,6 +85,7 @@ export const Button: React.FC<ButtonProps> = ({
   endIcon,
   fullWidth,
   disabled,
+  loading,
   onClick,
   sx,
   size,
@@ -94,6 +97,7 @@ export const Button: React.FC<ButtonProps> = ({
       endIcon={endIcon}
       fullWidth={fullWidth}
       disabled={disabled}
+      loading={loading}
       onClick={onClick}
       sx={sx}
       size={size}

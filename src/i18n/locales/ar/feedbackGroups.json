@@ -1,0 +1,50 @@
+{
+  "group": {
+    "notify": {
+      "created": "تم إنشاء المجموعة.",
+      "updated": "تم تحديث المجموعة.",
+      "deleted": "تم حذف المجموعة.",
+      "archived": "تمت أرشفة المجموعة.",
+      "membersAdded_zero": "لم يُضَف أي عضو.",
+      "membersAdded_one": "تمت إضافة عضو واحد.",
+      "membersAdded_two": "تمت إضافة عضوَين.",
+      "membersAdded_few": "تمت إضافة {{count}} أعضاء.",
+      "membersAdded_many": "تمت إضافة {{count}} عضوًا.",
+      "membersAdded_other": "تمت إضافة {{count}} عضو.",
+      "memberRemoved": "تمت إزالة العضو.",
+      "loadTrainersFailed": "تعذّر تحميل قائمة المدربين.",
+      "loadStudentsFailed": "تعذّر تحميل قائمة الطلاب.",
+      "markSaved": "تم حفظ العلامة.",
+      "problemAdded": "تمت إضافة المسألة إلى المسابقة.",
+      "problemUpdated": "تم تحديث المسألة.",
+      "problemRemoved": "تمت إزالة المسألة من المسابقة.",
+      "problemsRemoved_zero": "لم تُزَل أي مسألة من المسابقة.",
+      "problemsRemoved_one": "تمت إزالة مسألة واحدة من المسابقة.",
+      "problemsRemoved_two": "تمت إزالة مسألتَين من المسابقة.",
+      "problemsRemoved_few": "تمت إزالة {{count}} مسائل من المسابقة.",
+      "problemsRemoved_many": "تمت إزالة {{count}} مسألةً من المسابقة.",
+      "problemsRemoved_other": "تمت إزالة {{count}} مسألة من المسابقة.",
+      "contestCreated": "تم إنشاء المسابقة.",
+      "contestUpdated": "تم تحديث المسابقة.",
+      "contestArchived": "تمت أرشفة المسابقة.",
+      "contestCancelled": "تم إلغاء المسابقة."
+    },
+    "validation": {
+      "titleRequired": "يرجى إدخال عنوان المجموعة.",
+      "descriptionRequired": "يرجى إدخال الوصف."
+    },
+    "create": {
+      "trainerRequired": "يرجى اختيار مدرب لهذه المجموعة."
+    },
+    "edit": {
+      "membersUnavailable": "تعذّر تحميل الأعضاء الحاليين، لذا لا يمكن حفظ المجموعة الآن (الحفظ سيزيلهم). أغلق النموذج وافتحه مرة أخرى لإعادة المحاولة."
+    },
+    "errors": {
+      "loadFailed": "فشل تحميل المجموعات"
+    },
+    "details": {
+      "loadSubmissionsFailed": "فشل تحميل التسليمات",
+      "gradeFailed": "فشل حفظ العلامة"
+    }
+  }
+}

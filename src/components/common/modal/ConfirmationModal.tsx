@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -7,23 +7,27 @@ import {
   DialogActions,
   Typography,
   Box,
-  Alert,
   styled,
 } from '@mui/material';
 import { AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../ui/button/Button';
 import { statusTone } from '../../../theme';
-import { getApiErrorMessage } from '../../../utils/apiError';
+import { useAsyncAction } from '../../../hooks/useAsyncAction';
 
 interface ConfirmationModalProps {
   open: boolean;
   onClose: () => void;
   /**
-   * May return a promise. The dialog waits for it: on success it closes,
-   * on failure it stays open and shows the error message inside itself.
+   * May return a promise. The dialog waits for it: on success it closes (and
+   * shows `successMessage`, if any); on failure it stays open and the error is
+   * shown as a toast above it, so the user can retry or cancel.
    */
   onConfirm: () => void | Promise<unknown>;
+  /** Toast shown after `onConfirm` succeeded. */
+  successMessage?: string;
+  /** Message for a failure that carries nothing more specific. */
+  errorFallback?: string;
   title: string;
   message: string;
   confirmLabel?: string;
@@ -51,29 +55,20 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   confirmLabel,
   cancelLabel,
   isDanger = true,
+  successMessage,
+  errorFallback,
 }) => {
   const { t } = useTranslation();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setError(null);
-      setBusy(false);
-    }
-  }, [open]);
+  const { run, pending: busy } = useAsyncAction();
 
   const handleConfirm = async () => {
-    setError(null);
-    setBusy(true);
-    try {
+    const result = await run(async () => {
       await onConfirm();
-      onClose();
-    } catch (err) {
-      setError(getApiErrorMessage(err, t('common.actionFailed', 'Action failed')));
-    } finally {
-      setBusy(false);
-    }
+    }, {
+      success: successMessage,
+      errorFallback: errorFallback ?? t('common.actionFailed', 'Action failed'),
+    });
+    if (result.ok) onClose();
   };
 
   const titleId = 'confirm-title';
@@ -119,11 +114,6 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
         >
           {message}
         </DialogContentText>
-        {error && (
-          <Alert severity="error" sx={{ mt: 2 }}>
-            {error}
-          </Alert>
-        )}
       </DialogContent>
 
       <DialogActions sx={{ p: 2, gap: 1 }}>
@@ -133,9 +123,9 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
         <Button
           variantType={isDanger ? 'danger' : 'default'}
           onClick={() => void handleConfirm()}
-          disabled={busy}
+          loading={busy}
         >
-          {busy ? t('common.loading') : confirmLabel ?? t('buttons.confirm')}
+          {confirmLabel ?? t('buttons.confirm')}
         </Button>
       </DialogActions>
     </StyledDialog>

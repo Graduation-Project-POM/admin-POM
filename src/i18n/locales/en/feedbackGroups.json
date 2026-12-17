@@ -1,0 +1,42 @@
+{
+  "group": {
+    "notify": {
+      "created": "Group created.",
+      "updated": "Group updated.",
+      "deleted": "Group deleted.",
+      "archived": "Group archived.",
+      "membersAdded_one": "1 member added.",
+      "membersAdded_other": "{{count}} members added.",
+      "memberRemoved": "Member removed.",
+      "loadTrainersFailed": "Could not load the list of trainers.",
+      "loadStudentsFailed": "Could not load the list of students.",
+      "markSaved": "Mark saved.",
+      "problemAdded": "Problem added to the contest.",
+      "problemUpdated": "Problem updated.",
+      "problemRemoved": "Problem removed from the contest.",
+      "problemsRemoved_one": "1 problem removed from the contest.",
+      "problemsRemoved_other": "{{count}} problems removed from the contest.",
+      "contestCreated": "Contest created.",
+      "contestUpdated": "Contest updated.",
+      "contestArchived": "Contest archived.",
+      "contestCancelled": "Contest cancelled."
+    },
+    "validation": {
+      "titleRequired": "Please enter a group title.",
+      "descriptionRequired": "Please enter a description."
+    },
+    "create": {
+      "trainerRequired": "Please choose a trainer for this group."
+    },
+    "edit": {
+      "membersUnavailable": "The current members could not be loaded, so the group cannot be saved now (saving would remove them). Close and open the form again to retry."
+    },
+    "errors": {
+      "loadFailed": "Failed to load groups"
+    },
+    "details": {
+      "loadSubmissionsFailed": "Failed to load submissions",
+      "gradeFailed": "Failed to save mark"
+    }
+  }
+}

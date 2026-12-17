@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { Alert, Box, Paper, TextField, Typography } from '@mui/material';
-import { getApiErrorMessage } from '../../utils/apiError';
+import { Box, Paper, TextField, Typography } from '@mui/material';
+import { useAsyncAction } from '../../hooks/useAsyncAction';
+import { notify } from '../common/notifications';
 import { ImagePlus, Send, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../ui/button/Button';
@@ -32,9 +33,8 @@ export const CommentComposer = ({
   const { t } = useTranslation();
   const [body, setBody] = useState(initialBody);
   const [photo, setPhoto] = useState<string | null>(initialPhoto);
-  const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { run: runSubmit, pending: busy } = useAsyncAction();
+  const { run: runUpload, pending: uploading } = useAsyncAction();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isEmpty = !body.trim() && !photo;
@@ -42,52 +42,37 @@ export const CommentComposer = ({
   const handlePick = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || uploading) return;
     const fileProblem = checkImageFile(file);
     if (fileProblem) {
-      setError(
+      notify.error(
         fileProblem === 'size'
           ? t('student.groupDetails.imageTooLarge', 'The image must be 5 MB or smaller.')
           : t('student.groupDetails.imageTypeInvalid', 'Unsupported image type. Use PNG, JPG, GIF or WEBP.'),
       );
       return;
     }
-    setError(null);
-    setUploading(true);
-    try {
-      // Upload to storage first; the comment only carries the returned URL.
-      const url = await problemsService.uploadImage(file);
-      setPhoto(url);
-    } catch (err) {
-      setError(getApiErrorMessage(err, t('common.actionFailed', 'Action failed')));
-    } finally {
-      setUploading(false);
-    }
+    // Upload to storage first; the comment only carries the returned URL.
+    const result = await runUpload(() => problemsService.uploadImage(file), {
+      errorFallback: t('student.groupDetails.imageUploadFailed', 'Failed to upload image'),
+    });
+    if (result.ok) setPhoto(result.data);
   };
 
   const handleSubmit = async () => {
     if (isEmpty || busy || uploading) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onSubmit(body.trim(), photo);
-      setBody('');
-      setPhoto(null);
-    } catch (err) {
-      // Keep what the user typed and show the reason right here.
-      setError(getApiErrorMessage(err, t('common.actionFailed', 'Action failed')));
-    } finally {
-      setBusy(false);
-    }
+    // The parent's onSubmit does the request and owns the success message;
+    // a failure is shown once as a toast and what the user typed is kept.
+    const result = await runSubmit(() => onSubmit(body.trim(), photo), {
+      errorFallback: t('common.actionFailed', 'Action failed'),
+    });
+    if (!result.ok) return;
+    setBody('');
+    setPhoto(null);
   };
 
   return (
     <Box>
-      {error && (
-        <Alert severity="error" sx={{ mb: 1.5, borderRadius: '12px' }} onClose={() => setError(null)}>
-          {error}
-        </Alert>
-      )}
       <TextField
         multiline
         minRows={compact ? 2 : 3}
@@ -96,6 +81,7 @@ export const CommentComposer = ({
         placeholder={placeholder}
         value={body}
         onChange={(e) => setBody(e.target.value)}
+        disabled={busy}
         slotProps={{ htmlInput: { maxLength: 4000 } }}
         sx={{
           '& .MuiOutlinedInput-root': {
@@ -139,6 +125,7 @@ export const CommentComposer = ({
             variantType="ghost"
             size="small"
             onClick={() => setPhoto(null)}
+            disabled={busy || uploading}
             sx={{ minWidth: 'auto', p: 0.5 }}
             aria-label={t('discussion.removeImage')}
           >
@@ -153,6 +140,8 @@ export const CommentComposer = ({
           size="small"
           startIcon={<ImagePlus size={14} />}
           onClick={() => fileInputRef.current?.click()}
+          loading={uploading}
+          disabled={busy}
           sx={{ fontSize: '12px' }}
         >
           {t('discussion.attachImage')}
@@ -168,10 +157,11 @@ export const CommentComposer = ({
           size="small"
           startIcon={<Send size={14} />}
           onClick={() => void handleSubmit()}
-          disabled={isEmpty || busy || uploading}
+          loading={busy}
+          disabled={isEmpty || uploading}
           sx={{ fontSize: '12px' }}
         >
-          {busy || uploading ? t('discussion.sending') : submitLabel}
+          {submitLabel}
         </Button>
       </Box>
 

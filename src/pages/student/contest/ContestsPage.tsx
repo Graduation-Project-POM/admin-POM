@@ -12,6 +12,7 @@ import { groupService } from '../../../services/groupService';
 import { contestService } from '../../../services/contestService';
 import { getMyStudentProfile } from '../../../services/studentService';
 import { getApiErrorMessage } from '../../../utils/apiError';
+import { Button } from '../../../components/ui/button/Button';
 import { resolveContestStatus, type ContestStatusLabel } from '../../../utils/contestStatus';
 import { DIFFICULTY_LABEL } from '../../../types/problem';
 import type { ContestData, GroupData } from '../../../types';
@@ -63,6 +64,8 @@ export const StudentContestsPage: React.FC = () => {
   const [groupOf, setGroupOf] = useState<Record<string, GroupData>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Bumped by "Retry" to run the load again.
+  const [reloadKey, setReloadKey] = useState(0);
   const [opened, setOpened] = useState<{ group: GroupData; contest: ContestData } | null>(null);
 
   // Contests of an archived group (not in /Group/my) open on their own; the backend
@@ -142,7 +145,7 @@ export const StudentContestsPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [t, targetId]);
+  }, [t, targetId, reloadKey]);
 
   // Bring the requested contest into view when it is shown in the list.
   useEffect(() => {
@@ -168,7 +171,17 @@ export const StudentContestsPage: React.FC = () => {
       {loading ? (
         <LoadingState />
       ) : error ? (
-        <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>
+        <Alert
+          severity="error"
+          sx={{ mt: 2 }}
+          action={
+            <Button variantType="ghost" type="button" onClick={() => setReloadKey((k) => k + 1)}>
+              {t('common.retry')}
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
       ) : contests.length === 0 ? (
         <EmptyState
           icon={<Trophy size={24} />}

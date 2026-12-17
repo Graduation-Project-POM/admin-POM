@@ -1,13 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Box,
   Typography,
   Chip,
   TextField,
-  Alert,
 } from '@mui/material';
-import { getApiErrorMessage } from '../../../utils/apiError';
+import { useAsyncAction } from '../../../hooks/useAsyncAction';
+import { useFormValidation, type ValidationRules } from '../../../hooks/useFormValidation';
 import { CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import { ModalWrapper } from '../../../components/common/modal/ModalWrapper';
 import { Button } from '../../../components/ui/button/Button';
@@ -22,6 +22,11 @@ interface SolutionDetailModalProps {
   onClose: () => void;
   submission: ProblemSubmission | null;
   problemTitle: string;
+  /**
+   * Rejects (DisplayError) on failure: the modal stays open with the score and
+   * feedback kept, and the error is shown as a toast. On success the parent
+   * closes the modal (and shows the success toast).
+   */
   onSaveMark: (submissionId: number, score: number, feedback: string) => void | Promise<unknown>;
   saving?: boolean;
   /** True while the contest is still running: the solution can be read but not graded yet. */
@@ -46,41 +51,55 @@ export const SolutionDetailModal = ({
   // Kept as text so "no score yet" ('') is distinct from a real score of 0.
   const [score, setScore] = useState<string>('');
   const [feedback, setFeedback] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
-  const [scoreInvalid, setScoreInvalid] = useState(false);
+  const { run, pending } = useAsyncAction();
+  const busy = saving || pending;
+
+  const maxPoints = submission?.problemPoints ?? 0;
+  const values = useMemo(() => ({ score, feedback }), [score, feedback]);
+  const rules = useMemo<ValidationRules<{ score: string; feedback: string }>>(
+    () => ({
+      // A score is required to grade — in particular, feedback can't be saved without one.
+      score: (x, all) => {
+        if (x.trim() === '')
+          return all.feedback.trim()
+            ? t('trainer.solutionDetail.scoreRequiredWithFeedback', 'Enter a score before saving feedback.')
+            : t('trainer.solutionDetail.scoreRequired', 'Enter a score to grade this submission.');
+        const value = Number(x);
+        return !Number.isInteger(value) || value < 0 || value > maxPoints
+          ? t('trainer.solutionDetail.scoreRange', { max: maxPoints })
+          : undefined;
+      },
+    }),
+    [t, maxPoints],
+  );
+  const validation = useFormValidation(values, rules);
+  const scoreError = validation.errors.score ?? validation.errors.feedback;
 
   useEffect(() => {
     setScore(submission?.score != null ? String(submission.score) : '');
     setFeedback(submission?.feedback ?? '');
-    setError(null);
-    setScoreInvalid(false);
+    validation.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refill when another submission is opened
   }, [submission, open]);
 
   const handleSave = async () => {
-    if (!submission || gradingLocked) return;
-    setError(null);
-    setScoreInvalid(false);
-    // A score is required to grade — in particular, feedback can't be saved without one.
-    if (score.trim() === '') {
-      setScoreInvalid(true);
-      setError(
-        feedback.trim()
-          ? t('trainer.solutionDetail.scoreRequiredWithFeedback', 'Enter a score before saving feedback.')
-          : t('trainer.solutionDetail.scoreRequired', 'Enter a score to grade this submission.'),
-      );
-      return;
-    }
-    const value = Number(score);
-    if (!Number.isInteger(value) || value < 0 || value > submission.problemPoints) {
-      setScoreInvalid(true);
-      setError(t('trainer.solutionDetail.scoreRange', { max: submission.problemPoints }));
-      return;
-    }
-    try {
-      await onSaveMark(submission.id, value, feedback);
-    } catch (err) {
-      setError(getApiErrorMessage(err, t('trainer.solutionDetail.gradeFailed', 'Failed to save mark')));
-    }
+    if (!submission || gradingLocked || busy) return;
+    if (!validation.validateAll()) return;
+    await run(
+      async () => {
+        await onSaveMark(submission.id, Number(score), feedback);
+      },
+      {
+        errorFallback: t('trainer.solutionDetail.gradeFailed', 'Failed to save mark'),
+        fields: ['score', 'feedback'],
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
+  };
+
+  const handleClose = () => {
+    if (busy) return;
+    onClose();
   };
 
   if (!submission) return null;
@@ -91,9 +110,10 @@ export const SolutionDetailModal = ({
   return (
     <ModalWrapper
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title={`${submission.studentName} - ${problemTitle}`}
       maxWidth="sm"
+      busy={busy}
     >
       <Box sx={{ mt: 1 }}>
         {gradingLocked && (
@@ -174,11 +194,14 @@ export const SolutionDetailModal = ({
               placeholder="—"
               required
               disabled={gradingLocked}
+              id="field-score"
+              name="score"
               aria-label={t('trainer.solutionDetail.score')}
-              aria-invalid={scoreInvalid || undefined}
+              aria-invalid={!!scoreError || undefined}
+              aria-describedby={scoreError ? 'field-score-error' : undefined}
+              onBlur={validation.handleBlur}
               onChange={(e) => {
                 const raw = e.target.value;
-                setScoreInvalid(false);
                 // Keep '' (no score); otherwise cap at the problem's points as before.
                 setScore(raw === '' ? '' : String(Math.min(Number(raw), submission.problemPoints)));
               }}
@@ -186,7 +209,7 @@ export const SolutionDetailModal = ({
                 width: '60px',
                 padding: '6px 8px',
                 borderRadius: '8px',
-                border: `1.5px solid ${scoreInvalid ? statusTone.danger.solid : neutral[200]}`,
+                border: `1.5px solid ${scoreError ? statusTone.danger.solid : neutral[200]}`,
                 fontSize: '14px',
                 fontWeight: 700,
                 outline: 'none',
@@ -195,6 +218,16 @@ export const SolutionDetailModal = ({
             <Typography sx={{ fontSize: '13px', color: neutral[400], fontWeight: 600 }}>/ {submission.problemPoints}</Typography>
           </Box>
         </Box>
+        {scoreError && (
+          // Right under the score, as soon as it is known (not only after saving).
+          <Typography
+            id="field-score-error"
+            role="alert"
+            sx={{ fontSize: '13px', color: statusTone.danger.solid, mt: -2, mb: 2, textAlign: 'end' }}
+          >
+            {scoreError}
+          </Typography>
+        )}
 
         <Typography sx={{ fontSize: '14px', fontWeight: 700, color: neutral[800], mb: 1.5 }}>{t('trainer.solutionDetail.solution')}</Typography>
 
@@ -256,23 +289,18 @@ export const SolutionDetailModal = ({
           sx={{ mb: 3, '& .MuiOutlinedInput-root': { borderRadius: '12px' } }}
         />
 
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
-            {error}
-          </Alert>
-        )}
-
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 2 }}>
           <Button
             variantType="default"
             startIcon={<CheckCircle2 size={18} />}
             onClick={() => void handleSave()}
-            disabled={saving || gradingLocked}
+            loading={busy}
+            disabled={gradingLocked}
             sx={{ px: 3, bgcolor: statusTone.success.fg, '&:hover': { bgcolor: statusTone.success.fg } }}
           >
-            {saving ? t('common.loading') : t('trainer.solutionDetail.markAsDone')}
+            {t('trainer.solutionDetail.markAsDone')}
           </Button>
-          <Button variantType="outline" onClick={onClose}>
+          <Button variantType="outline" onClick={handleClose} disabled={busy}>
             {t('buttons.close')}
           </Button>
         </Box>

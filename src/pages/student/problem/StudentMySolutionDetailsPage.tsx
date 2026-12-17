@@ -96,6 +96,11 @@ export const StudentMySolutionDetailsPage = () => {
           {t('student.mySolutionDetails.back')}
         </Button>
         <Typography>{error || t('student.mySolutionDetails.notFound')}</Typography>
+        {error && (
+          <Button variantType="ghost" type="button" onClick={() => void load()} sx={{ mt: 2 }}>
+            {t('common.retry')}
+          </Button>
+        )}
       </Box>
     );
   }

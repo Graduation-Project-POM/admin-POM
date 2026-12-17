@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -14,6 +14,9 @@ import {
 import { ArrowLeft, CheckCircle2, FileCode, Lock } from 'lucide-react';
 import { Button } from '../../../components/ui/button/Button';
 import { getApiErrorMessage } from '../../../utils/apiError';
+import { notify } from '../../../components/common/notifications';
+import { useAsyncAction } from '../../../hooks/useAsyncAction';
+import { useFormValidation, type ValidationRules } from '../../../hooks/useFormValidation';
 import {
   getProblemById,
   getSubmissions,
@@ -28,7 +31,7 @@ import { ContestStatus } from '../../../types/contest';
 import { ProblemDiscussion } from '../../../components/discussion/ProblemDiscussion';
 import { ProblemConstraintsExamples } from '../../../components/problem/ProblemConstraintsExamples';
 import { brand, neutral, statusTone } from '../../../theme';
-import { LoadingState } from '../../../components/common/states';
+import { ErrorState, LoadingState } from '../../../components/common/states';
 
 const contestToSubmission = (s: ProblemSubmission): Submission => ({
   id: s.id,
@@ -66,24 +69,37 @@ const SubmissionCard = ({
   const maxPts = submission.problemPoints ?? 100;
   const [grade, setGrade] = useState<string>(submission.grade != null ? String(submission.grade) : '');
   const [feedback, setFeedback] = useState<string>(submission.feedback ?? '');
-  const [saving, setSaving] = useState(false);
-  const [gradeError, setGradeError] = useState<string | null>(null);
+  const { run, pending: saving } = useAsyncAction();
+  // Checked once the grade field is left, then live; an operation failure is a toast.
+  const values = useMemo(() => ({ grade, feedback }), [grade, feedback]);
+  const rules = useMemo<ValidationRules<{ grade: string; feedback: string }>>(
+    () => ({
+      grade: (x) => {
+        const value = Number(x);
+        return x === '' || Number.isNaN(value) || value < 0 || value > maxPts
+          ? t('problem.details.gradeRange', { max: maxPts })
+          : undefined;
+      },
+    }),
+    [t, maxPts],
+  );
+  const validation = useFormValidation(values, rules);
+  const gradeError = validation.errors.grade ?? validation.errors.feedback;
+  const gradeFieldId = `grade-${submission.id}`;
 
   const handleSave = async () => {
-    const value = Number(grade);
-    if (grade === '' || Number.isNaN(value) || value < 0 || value > maxPts) {
-      setGradeError(t('problem.details.gradeRange', { max: maxPts }));
-      return;
-    }
-    setGradeError(null);
-    setSaving(true);
-    try {
-      await onGrade?.(submission.id, value, feedback);
-    } catch (err: unknown) {
-      setGradeError(getApiErrorMessage(err, t('problem.details.saveGradeError', 'Failed to save grade.')));
-    } finally {
-      setSaving(false);
-    }
+    if (saving || !validation.validateAll()) return;
+    await run(
+      async () => {
+        await onGrade?.(submission.id, Number(grade), feedback);
+      },
+      {
+        errorFallback: t('problem.details.saveGradeError', 'Failed to save grade.'),
+        fields: ['grade', 'feedback'],
+        fieldAliases: { score: 'grade' },
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
   };
 
   return (
@@ -124,9 +140,22 @@ const SubmissionCard = ({
                     type="number"
                     size="small"
                     value={grade}
+                    name="grade"
                     disabled={gradingLocked}
                     onChange={(e) => setGrade(e.target.value)}
-                    slotProps={{ htmlInput: { min: 0, max: maxPts, style: { width: 60, textAlign: 'center', fontWeight: 700 } } }}
+                    onBlur={validation.handleBlur}
+                    error={!!gradeError}
+                    slotProps={{
+                      htmlInput: {
+                        id: gradeFieldId,
+                        min: 0,
+                        max: maxPts,
+                        'aria-label': t('problem.details.grade', 'Grade'),
+                        'aria-invalid': !!gradeError || undefined,
+                        'aria-describedby': gradeError ? `${gradeFieldId}-error` : undefined,
+                        style: { width: 60, textAlign: 'center', fontWeight: 700 },
+                      },
+                    }}
                   />
                   <Typography sx={{ fontWeight: 700, color: neutral[800] }}>/ {maxPts}</Typography>
                 </Box>
@@ -147,17 +176,20 @@ const SubmissionCard = ({
                 }
               />
               {gradeError && (
-                <Typography variant="caption" sx={{ color: statusTone.danger.solid }}>{gradeError}</Typography>
+                <Typography id={`${gradeFieldId}-error`} role="alert" variant="caption" sx={{ color: statusTone.danger.solid }}>
+                  {gradeError}
+                </Typography>
               )}
               <Button
                 variantType="default"
                 fullWidth
                 startIcon={<CheckCircle2 size={16} />}
                 sx={{ bgcolor: statusTone.success.fg, '&:hover': { bgcolor: statusTone.success.fg } }}
-                onClick={handleSave}
-                disabled={saving || gradingLocked}
+                onClick={() => void handleSave()}
+                loading={saving}
+                disabled={gradingLocked}
               >
-                {saving ? t('problem.details.saving', 'Saving...') : t('problem.details.saveGrade', 'Save grade')}
+                {t('problem.details.saveGrade', 'Save grade')}
               </Button>
               <Typography variant="caption" sx={{ color: neutral[400] }}>
                 {t('problem.details.submittedAt', { date: new Date(submission.submittedAt).toLocaleString() })}
@@ -221,6 +253,8 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submissionsError, setSubmissionsError] = useState<string | null>(null);
+  // Bumped by "Retry" after a failed load.
+  const [reloadKey, setReloadKey] = useState(0);
   // Contest view: the contest's state decides whether grading is open.
   const [contestState, setContestState] = useState<{ id: number; status: number } | null>(null);
   const contestStatus =
@@ -287,7 +321,7 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
       }
     };
     fetchData();
-  }, [problemId, problemIdProp, loadSubmissions, t]);
+  }, [problemId, problemIdProp, loadSubmissions, t, reloadKey]);
 
   if (loading) {
     return (
@@ -295,7 +329,18 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
     );
   }
   if (error || !problem) {
-    return <Box sx={{ p: 4 }}>{error || t('problem.details.notFound')}</Box>;
+    return (
+      <Box sx={{ p: 4 }}>
+        <ErrorState
+          message={error || t('problem.details.notFound')}
+          action={
+            <Button variantType="ghost" type="button" onClick={() => setReloadKey((k) => k + 1)}>
+              {t('common.retry')}
+            </Button>
+          }
+        />
+      </Box>
+    );
   }
 
   const difficulty = difficultyIdToLabel(problem.difficulty);
@@ -309,6 +354,7 @@ export const ProblemDetailsPage = ({ problemId: problemIdProp, onBack, source = 
 
   const handleGrade = async (submissionId: number, score: number, feedback: string) => {
     await problemsService.gradeSubmission(submissionId, { score, feedback });
+    notify.success(t('problem.notify.graded'));
     setSubmissions((prev) =>
       prev.map((s) => (s.id === submissionId ? { ...s, grade: score, feedback } : s)),
     );

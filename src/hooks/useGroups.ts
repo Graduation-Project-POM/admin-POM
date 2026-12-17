@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { groupService } from "../services/groupService";
 import { getApiErrorMessage } from "../utils/apiError";
+import i18n from "../i18n";
 import type { Group, CreateGroupInput, UpdateGroupInput } from "../types/group";
 
 // includeArchived: also list archived groups (GET /Group?includeArchived=true).
@@ -15,7 +16,7 @@ export function useGroups(includeArchived = false) {
     try {
       setGroups(await groupService.getAll(includeArchived));
     } catch (err) {
-      setError(getApiErrorMessage(err, "Failed to load groups"));
+      setError(getApiErrorMessage(err, i18n.t("group.errors.loadFailed", "Failed to load groups")));
     } finally {
       setLoading(false);
     }

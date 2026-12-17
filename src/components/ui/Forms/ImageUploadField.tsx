@@ -6,7 +6,7 @@ import { Button } from "../button/Button";
 import { Label } from "../label/Label";
 import { problemsService } from "../../../services/problemsService";
 import { resolveMediaUrl, checkImageFile, IMAGE_ACCEPT } from "../../../utils/media";
-import { getApiErrorMessage } from "../../../utils/apiError";
+import { notify } from "../../common/notifications";
 import { neutral, radius, statusTone } from '../../../theme';
 
 interface ImageUploadFieldProps {
@@ -27,12 +27,13 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  // Only for the file check done here (type/size): shown under the field.
   const [error, setError] = useState<string | null>(null);
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = ""; 
-    if (!file) return;
+    if (!file || uploading) return;
     const fileProblem = checkImageFile(file);
     if (fileProblem) {
       setError(
@@ -48,12 +49,8 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
       const url = await problemsService.uploadImage(file);
       onChange(url);
     } catch (err) {
-      setError(
-        getApiErrorMessage(
-          err,
-          t("problem.form.imageUploadFailed", "Failed to upload image"),
-        ),
-      );
+      // The upload failed: say so as a toast; the image chosen before (if any) stays.
+      notify.apiError(err, t("problem.form.imageUploadFailed", "Failed to upload image"));
     } finally {
       setUploading(false);
     }

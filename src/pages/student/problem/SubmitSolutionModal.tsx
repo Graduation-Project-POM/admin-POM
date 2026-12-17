@@ -4,7 +4,8 @@ import { Box, Typography, Alert, Chip, TextField, Paper, Divider, FormControlLab
 import { FileText, Camera, Upload, X, Send } from 'lucide-react';
 import { ModalWrapper } from '../../../components/common/modal/ModalWrapper';
 import { Button } from '../../../components/ui/button/Button';
-import { getApiErrorMessage } from '../../../utils/apiError';
+import { useAsyncAction } from '../../../hooks/useAsyncAction';
+import { notify } from '../../../components/common/notifications';
 import {
   submitSolution,
   difficultyIdToLabel,
@@ -25,8 +26,9 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
   const { t } = useTranslation();
   const [solutionText, setSolutionText] = useState('');
   const [solutionImage, setSolutionImage] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const { run: runSubmit, pending: submitting } = useAsyncAction();
+  const { run: runUpload, pending: uploading } = useAsyncAction();
+  // Client-side check shown under the solution field (no request made).
   const [error, setError] = useState<string | null>(null);
   const [saveAsDraft, setSaveAsDraft] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -34,6 +36,10 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
   // During a contest that uses this problem, Problem Bank work is paused.
   const restricted = problem?.bankRestricted === true;
 
+  // Start empty each time the dialog opens (or switches to another problem). Keyed on
+  // the id, not the object: the page reloads the problem in the background, and a new
+  // object for the same problem must not wipe an answer that is being written or retried.
+  const problemId = problem?.id;
   useEffect(() => {
     if (open) {
       setSolutionText('');
@@ -41,58 +47,66 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
       setError(null);
       setSaveAsDraft(false);
     }
-  }, [open, problem]);
+  }, [open, problemId]);
 
   if (!problem) return null;
 
   const handleImageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || uploading) return;
     const fileProblem = checkImageFile(file);
     if (fileProblem) {
-      setError(fileProblem === 'size' ? t('student.groupDetails.imageTooLarge', 'The image must be 5 MB or smaller.') : t('student.groupDetails.imageTypeInvalid', 'Unsupported image type. Use PNG, JPG, GIF or WEBP.'));
+      notify.error(fileProblem === 'size' ? t('student.groupDetails.imageTooLarge', 'The image must be 5 MB or smaller.') : t('student.groupDetails.imageTypeInvalid', 'Unsupported image type. Use PNG, JPG, GIF or WEBP.'));
       return;
     }
-    setError(null);
-    setUploading(true);
-    try {
-      // Upload to storage first; the submission only carries the returned URL.
-      const url = await problemsService.uploadImage(file);
-      setSolutionImage(url);
-    } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t('student.groupDetails.imageUploadFailed', 'Failed to upload image')));
-    } finally {
-      setUploading(false);
+    // Upload to storage first; the submission only carries the returned URL.
+    // On failure the current image (if any) and the text stay as they were.
+    const result = await runUpload(() => problemsService.uploadImage(file), {
+      errorFallback: t('student.groupDetails.imageUploadFailed', 'Failed to upload image'),
+    });
+    if (result.ok) {
+      setSolutionImage(result.data);
+      setError(null);
     }
   };
 
   const handleSubmit = async () => {
+    if (submitting || uploading) return;
     if (!solutionText.trim() && !solutionImage) {
       setError(t('student.problems.submit.provideAtLeastOne'));
       return;
     }
     setError(null);
-    setSubmitting(true);
-    try {
-      await submitSolution(problem.id, {
-        solutionText: solutionText.trim() || undefined,
-        photoFileKey: solutionImage || undefined,
-        saveAsDraft: saveAsDraft || undefined,
-      });
-      onSubmitted(problem.id);
-      onClose();
-    } catch (err: unknown) {
-      setError(getApiErrorMessage(err, t('student.problems.submit.error')));
-    } finally {
-      setSubmitting(false);
-    }
+    const result = await runSubmit(
+      () =>
+        submitSolution(problem.id, {
+          solutionText: solutionText.trim() || undefined,
+          photoFileKey: solutionImage || undefined,
+          saveAsDraft: saveAsDraft || undefined,
+        }),
+      {
+        errorFallback: t('student.problems.submit.error'),
+        success: saveAsDraft
+          ? t('student.problems.submit.draftSaved')
+          : t('student.problems.submit.success'),
+      },
+    );
+    // On failure the modal stays open with the text, image and draft choice kept.
+    if (!result.ok) return;
+    onSubmitted(problem.id);
+    onClose();
+  };
+
+  const handleClose = () => {
+    if (submitting || uploading) return;
+    onClose();
   };
 
   const difficulty = difficultyIdToLabel(problem.difficulty);
 
   return (
-    <ModalWrapper open={open} onClose={onClose} title={t('student.problems.submit.title')} maxWidth="md">
+    <ModalWrapper open={open} onClose={handleClose} title={t('student.problems.submit.title')} maxWidth="md" busy={submitting || uploading}>
       <Box sx={{ mb: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexWrap: 'wrap' }}>
           <Typography variant="h6" sx={{ fontWeight: 800, color: neutral[800] }}>
@@ -118,12 +132,6 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
 
       <Divider sx={{ mb: 3 }} />
 
-      {error && (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {error}
-        </Alert>
-      )}
-
       {restricted && (
         <Alert severity="info" sx={{ mb: 2 }}>
           {t('errors.RESTRICTED_DURING_CONTEST')}
@@ -145,7 +153,9 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
           fullWidth
           placeholder={t('student.problems.submit.solutionPlaceholder')}
           value={solutionText}
-          onChange={(e) => setSolutionText(e.target.value)}
+          onChange={(e) => { setSolutionText(e.target.value); if (error) setError(null); }}
+          error={!!error}
+          helperText={error ?? undefined}
           sx={{
             '& .MuiOutlinedInput-root': {
               borderRadius: '12px',
@@ -173,10 +183,10 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
               <img src={resolveMediaUrl(solutionImage) ?? solutionImage} alt={t('student.problems.submit.imageAlt')} style={{ maxWidth: '100%', maxHeight: '250px', borderRadius: '8px' }} />
             </Paper>
             <Box sx={{ display: 'flex', gap: 1, mt: 1.5 }}>
-              <Button variantType="outline" size="small" startIcon={<Upload size={14} />} onClick={() => fileInputRef.current?.click()} sx={{ flex: 1 }}>
+              <Button variantType="outline" size="small" startIcon={<Upload size={14} />} onClick={() => fileInputRef.current?.click()} disabled={uploading || submitting} sx={{ flex: 1 }}>
                 {t('student.problems.submit.replaceImage')}
               </Button>
-              <Button variantType="danger" size="small" startIcon={<X size={14} />} onClick={() => setSolutionImage(null)} sx={{ flex: 1 }}>
+              <Button variantType="danger" size="small" startIcon={<X size={14} />} onClick={() => setSolutionImage(null)} disabled={uploading || submitting} sx={{ flex: 1 }}>
                 {t('student.problems.submit.remove')}
               </Button>
             </Box>
@@ -194,7 +204,8 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
               transition: 'all 0.2s ease',
               '&:hover': { borderColor: brand[500], bgcolor: '#fef2f2' },
             }}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => { if (!uploading && !submitting) fileInputRef.current?.click(); }}
+            aria-busy={uploading || undefined}
           >
             <Upload size={32} color={neutral[400]} style={{ marginBottom: 8 }} />
             <Typography sx={{ fontWeight: 600, color: neutral[500], mb: 0.5 }}>
@@ -233,16 +244,17 @@ export const SubmitSolutionModal = ({ open, onClose, problem, onSubmitted }: Sub
             : t('student.problems.submit.readyToSubmit')}
         </Typography>
         <Box sx={{ display: 'flex', gap: 2 }}>
-          <Button variantType="outline" onClick={onClose} type="button">
+          <Button variantType="outline" onClick={handleClose} type="button" disabled={submitting || uploading}>
             {t('student.problems.submit.cancel')}
           </Button>
           <Button
             variantType="default"
             startIcon={<Send size={16} />}
-            onClick={handleSubmit}
-            disabled={submitting || uploading || restricted || (!solutionText.trim() && !solutionImage)}
+            onClick={() => void handleSubmit()}
+            loading={submitting}
+            disabled={uploading || restricted || (!solutionText.trim() && !solutionImage)}
           >
-            {submitting || uploading ? t('common.loading') : t('student.problems.submit.submitButton')}
+            {t('student.problems.submit.submitButton')}
           </Button>
         </Box>
       </Box>

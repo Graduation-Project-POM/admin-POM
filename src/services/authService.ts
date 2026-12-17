@@ -1,4 +1,5 @@
 import axios from "axios";
+import { markSilent } from "../utils/apiError";
 
 // Configurable per environment. Set VITE_API_URL in .env / .env.production.
 // Falls back to the local dev backend so existing local workflows keep working.
@@ -116,6 +117,8 @@ api.interceptors.response.use(
       clearSessionAndRedirect(
         code === "ACCOUNT_INACTIVE" ? code : lastRefreshFailure ?? (typeof code === "string" ? code : "SESSION_ENDED"),
       );
+      // The sign-in page explains why; no toast on the way out.
+      markSilent(error);
     }
 
     // A password set by an administrator must be replaced before anything else works.
@@ -123,6 +126,7 @@ api.interceptors.response.use(
       localStorage.setItem(MUST_CHANGE_PASSWORD_KEY, "1");
       if (window.location.pathname !== CHANGE_PASSWORD_PATH) {
         window.location.href = CHANGE_PASSWORD_PATH;
+        markSilent(error);
       }
     }
     return Promise.reject(error);

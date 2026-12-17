@@ -5,6 +5,8 @@ import { groupService } from '../../../services/groupService';
 import { contestService } from '../../../services/contestService';
 import { problemsService } from '../../../services/problemsService';
 import { getApiErrorMessage } from '../../../utils/apiError';
+import { notify } from '../../../components/common/notifications';
+import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { resolveMediaUrl, checkImageFile, IMAGE_ACCEPT } from '../../../utils/media';
 import { resolveContestStatus } from '../../../utils/contestStatus';
 import { DIFFICULTY_LABEL } from '../../../types/problem';
@@ -160,6 +162,8 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
   const [members, setMembers] = useState<{ id: string; name: string; email: string; joinDate: string; solvedProblems: number }[]>([]);
   const [membersLoading, setMembersLoading] = useState(true);
   const [membersError, setMembersError] = useState<string | null>(null);
+  // Bumped by "Retry" to load the group's members and contests again.
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!group?.id) return;
@@ -190,7 +194,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
     return () => {
       cancelled = true;
     };
-  }, [group?.id, t]);
+  }, [group?.id, t, reloadKey]);
 
   useEffect(() => {
     if (!group?.id) return;
@@ -254,7 +258,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
     return () => {
       cancelled = true;
     };
-  }, [group?.id, t]);
+  }, [group?.id, t, reloadKey]);
 
   const [courseProgress, setCourseProgress] = useState<number | null>(null);
 
@@ -278,9 +282,10 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
   const [selectedProblem, setSelectedProblem] = useState<StudentContestProblem | null>(null);
   const [solutionText, setSolutionText] = useState('');
   const [solutionImage, setSolutionImage] = useState<string | null>(null);
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [submittingSolution, setSubmittingSolution] = useState(false);
-  // Shown inside the submit dialog; the page-level error sits behind it.
+  const { run: runUpload, pending: uploadingImage } = useAsyncAction();
+  const { run: runSubmit, pending: submittingSolution } = useAsyncAction();
+  // Client-side check, shown under the solution field. Request failures are
+  // shown as a toast above the dialog, which stays open with the answer kept.
   const [submitError, setSubmitError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -305,21 +310,18 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
   const handleImageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || uploadingImage) return;
     const fileProblem = checkImageFile(file);
     if (fileProblem) {
-      setSubmitError(fileProblem === 'size' ? t('student.groupDetails.imageTooLarge', 'The image must be 5 MB or smaller.') : t('student.groupDetails.imageTypeInvalid', 'Unsupported image type. Use PNG, JPG, GIF or WEBP.'));
+      notify.error(fileProblem === 'size' ? t('student.groupDetails.imageTooLarge', 'The image must be 5 MB or smaller.') : t('student.groupDetails.imageTypeInvalid', 'Unsupported image type. Use PNG, JPG, GIF or WEBP.'));
       return;
     }
-    setSubmitError(null);
-    setUploadingImage(true);
-    try {
-      const url = await problemsService.uploadImage(file);
-      setSolutionImage(url);
-    } catch (err) {
-      setSubmitError(getApiErrorMessage(err, t('student.groupDetails.imageUploadFailed', 'Failed to upload image')));
-    } finally {
-      setUploadingImage(false);
+    const result = await runUpload(() => problemsService.uploadImage(file), {
+      errorFallback: t('student.groupDetails.imageUploadFailed', 'Failed to upload image'),
+    });
+    if (result.ok) {
+      setSolutionImage(result.data);
+      setSubmitError(null);
     }
   };
 
@@ -331,23 +333,36 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
       return;
     }
     setSubmitError(null);
-    setSubmittingSolution(true);
-    try {
-      await problemsService.submitSolution(Number(selectedProblem.id), {
-        contestId: Number(selectedContest.id),
-        solutionText: solutionText.trim() || undefined,
-        photoFileKey: solutionImage || undefined,
-      });
-      setSubmitModalOpen(false);
-      setSolutionText('');
-      setSolutionImage(null);
-      setSelectedProblem(null);
-      if (selectedContest) await loadContestProblems(selectedContest.id);
-    } catch (err) {
-      setSubmitError(getApiErrorMessage(err, t('student.groupDetails.submitFailed', 'Failed to submit solution')));
-    } finally {
-      setSubmittingSolution(false);
-    }
+    const contestId = selectedContest.id;
+    const isUpdate = selectedProblem.status === 'submitted';
+    const result = await runSubmit(
+      () =>
+        problemsService.submitSolution(Number(selectedProblem.id), {
+          contestId: Number(contestId),
+          solutionText: solutionText.trim() || undefined,
+          photoFileKey: solutionImage || undefined,
+        }),
+      {
+        errorFallback: t('student.groupDetails.submitFailed', 'Failed to submit solution'),
+        success: isUpdate
+          ? t('student.groupDetails.notify.solutionUpdated')
+          : t('student.groupDetails.notify.solutionSubmitted'),
+      },
+    );
+    // On failure the dialog stays open with the text and image kept for a retry.
+    if (!result.ok) return;
+    setSubmitModalOpen(false);
+    setSolutionText('');
+    setSolutionImage(null);
+    setSelectedProblem(null);
+    // Refresh the list; it reports its own load failure, so the saved
+    // submission is never shown as failed.
+    void loadContestProblems(contestId);
+  };
+
+  const closeSubmitModal = () => {
+    if (submittingSolution || uploadingImage) return;
+    setSubmitModalOpen(false);
   };
 
   const openSubmitModal = (problem: StudentContestProblem) => {
@@ -406,7 +421,17 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
         </Paper>
 
         {problemsError && (
-          <ErrorState message={problemsError} onClose={() => setProblemsError(null)} />
+          <ErrorState
+            message={problemsError}
+            onClose={() => setProblemsError(null)}
+            action={
+              selectedContest ? (
+                <Button variantType="ghost" onClick={() => void loadContestProblems(selectedContest.id)}>
+                  {t('common.retry')}
+                </Button>
+              ) : undefined
+            }
+          />
         )}
 
         <SharedTable
@@ -585,7 +610,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
 
         <Dialog
           open={submitModalOpen}
-          onClose={() => setSubmitModalOpen(false)}
+          onClose={closeSubmitModal}
           maxWidth="md"
           fullWidth
           slotProps={{
@@ -603,7 +628,7 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
                 {selectedProblem?.title}
               </Typography>
             </Box>
-            <IconButton onClick={() => setSubmitModalOpen(false)} sx={{ color: neutral[400] }}>
+            <IconButton onClick={closeSubmitModal} disabled={submittingSolution || uploadingImage} aria-label={t('buttons.close')} sx={{ color: neutral[400] }}>
               <X size={20} />
             </IconButton>
           </DialogTitle>
@@ -627,12 +652,6 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
 
             <Divider sx={{ mb: 3 }} />
 
-            {submitError && (
-              <Alert severity="error" onClose={() => setSubmitError(null)} sx={{ mb: 2 }}>
-                {submitError}
-              </Alert>
-            )}
-
             <Box sx={{ mb: 3 }}>
               <Typography sx={{ fontWeight: 700, color: neutral[800], mb: 1, fontSize: '14px', display: 'flex', alignItems: 'center', gap: 1 }}>
                 <FileText size={16} color={brand[500]} />
@@ -647,7 +666,9 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
                 fullWidth
                 placeholder={t('student.groupDetails.textSolutionPlaceholder')}
                 value={solutionText}
-                onChange={(e) => setSolutionText(e.target.value)}
+                onChange={(e) => { setSolutionText(e.target.value); if (submitError) setSubmitError(null); }}
+                error={!!submitError}
+                helperText={submitError ?? undefined}
                 sx={{
                   '& .MuiOutlinedInput-root': {
                     borderRadius: '12px',
@@ -743,14 +764,15 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
                 {!solutionText && !solutionImage ? t('student.groupDetails.provideAtLeastOne') : t('student.groupDetails.readyToSubmit')}
               </Typography>
               <Box sx={{ display: 'flex', gap: 2 }}>
-                <Button variantType="outline" onClick={() => setSubmitModalOpen(false)}>
+                <Button variantType="outline" onClick={closeSubmitModal} disabled={submittingSolution || uploadingImage}>
                   {t('buttons.cancel')}
                 </Button>
                 <Button
                   variantType="default"
                   startIcon={<Send size={16} />}
-                  onClick={handleSubmitSolution}
-                  disabled={uploadingImage || submittingSolution || (!solutionText.trim() && !solutionImage)}
+                  onClick={() => void handleSubmitSolution()}
+                  loading={submittingSolution}
+                  disabled={uploadingImage || (!solutionText.trim() && !solutionImage)}
                   sx={{ py: 0.5, px: 2, fontSize: '12px', backgroundColor: neutral[0], color: brand[500], '&:hover': { backgroundColor: neutral[0], color: brand[500] } }}
                 >
                   {selectedProblem?.status === 'submitted' ? t('student.groupDetails.updateSolution') : t('student.groupDetails.submitSolution')}
@@ -815,7 +837,17 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
         </Paper>
 
         {problemsError && (
-          <ErrorState message={problemsError} onClose={() => setProblemsError(null)} />
+          <ErrorState
+            message={problemsError}
+            onClose={() => setProblemsError(null)}
+            action={
+              selectedContest ? (
+                <Button variantType="ghost" onClick={() => void loadContestProblems(selectedContest.id)}>
+                  {t('common.retry')}
+                </Button>
+              ) : undefined
+            }
+          />
         )}
 
         <SharedTable
@@ -1176,7 +1208,17 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
             {contestsLoading ? (
               <LoadingState />
             ) : contestsError ? (
-              <Alert severity="error" sx={{ mt: 2 }}>{contestsError}</Alert>
+              <Alert
+                severity="error"
+                sx={{ mt: 2 }}
+                action={
+                  <Button variantType="ghost" onClick={() => setReloadKey((k) => k + 1)}>
+                    {t('common.retry')}
+                  </Button>
+                }
+              >
+                {contestsError}
+              </Alert>
             ) : filteredContests.length === 0 ? (
               <Box sx={{ textAlign: 'center', py: 6 }}>
                 <BookOpen size={48} color={neutral[300]} style={{ marginBottom: 16 }} />
@@ -1205,7 +1247,17 @@ export const GroupDetailsPage: React.FC<GroupDetailsPageProps> = ({ group, onBac
             {membersLoading ? (
               <LoadingState />
             ) : membersError ? (
-              <Alert severity="error" sx={{ mt: 2 }}>{membersError}</Alert>
+              <Alert
+                severity="error"
+                sx={{ mt: 2 }}
+                action={
+                  <Button variantType="ghost" onClick={() => setReloadKey((k) => k + 1)}>
+                    {t('common.retry')}
+                  </Button>
+                }
+              >
+                {membersError}
+              </Alert>
             ) : filteredStudents.length === 0 ? (
               <Box sx={{ textAlign: 'center', py: 6 }}>
                 <Users size={48} color={neutral[300]} style={{ marginBottom: 16 }} />

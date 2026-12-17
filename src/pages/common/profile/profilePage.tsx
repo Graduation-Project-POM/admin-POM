@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   Box,
   Typography,
@@ -10,7 +10,6 @@ import {
   Divider,
   Avatar,
   Chip,
-  Alert,
 } from "@mui/material";
 import { Edit, Save } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
@@ -21,6 +20,10 @@ import { getMyStudentProfile, type MyStudentProfile } from "../../../services/st
 import { getCurrentUser, updateCurrentUser, type BackendUser } from "../../../services/userService";
 import { getMyTrainerProfile, updateMyTrainerProfile } from "../../../services/trainerService";
 import { getApiErrorMessage } from "../../../utils/apiError";
+import { notify } from "../../../components/common/notifications";
+import { useAsyncAction } from "../../../hooks/useAsyncAction";
+import { useFormValidation, type ValidationRules } from "../../../hooks/useFormValidation";
+import { ErrorState } from "../../../components/common/states";
 import { brand, neutral, statusTone } from '../../../theme';
 
 interface ProfileData {
@@ -32,7 +35,8 @@ interface ProfileData {
   bio: string;
 }
 
-type FieldErrors = Partial<Record<keyof ProfileData, string>>;
+const FORM_FIELDS: (keyof ProfileData)[] = ["fullName", "displayName", "email", "phone", "specialization", "bio"];
+const PHONE_RE = /^[+0-9][0-9\s\-()]{6,}$/;
 
 const ProfilePage: React.FC = () => {
   const { t } = useTranslation();
@@ -50,14 +54,25 @@ const ProfilePage: React.FC = () => {
   });
   const [loadedUser, setLoadedUser] = useState<BackendUser | null>(null);
   const [studentStats, setStudentStats] = useState<MyStudentProfile | null>(null);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const { run, pending: saving } = useAsyncAction();
   const [isEditing, setIsEditing] = useState(false);
+  // Data that arrives while the user is editing (a slow first load, or a reload after a
+  // language switch) updates the stored copy only, never the fields being edited.
+  const editingRef = useRef(false);
+  const setEditing = (value: boolean) => {
+    editingRef.current = value;
+    setIsEditing(value);
+  };
+  // Trainers: the specialization comes from a second request. Editing starts only after it
+  // has finished (loaded or failed), so it cannot overwrite what was typed.
+  const [specState, setSpecState] = useState<"loading" | "ready" | "failed">("loading");
+  const [loadedSpecialization, setLoadedSpecialization] = useState("");
+  const profileReady = !!loadedUser && (!isTrainer || specState !== "loading");
 
-  const applyUser = (u: BackendUser) => {
+  const applyUser = (u: BackendUser, force = false) => {
     setLoadedUser(u);
+    if (editingRef.current && !force) return;
     // Merge (don't clobber the trainer's specialization, which is loaded separately).
     setProfile((prev) => ({
       ...prev,
@@ -69,101 +84,108 @@ const ProfilePage: React.FC = () => {
     }));
   };
 
-  useEffect(() => {
+  const loadProfile = useCallback(() => {
     getCurrentUser()
       .then(applyUser)
-      .catch(() => setSaveError(t("profile.loadError")));
+      .catch((err) => setLoadError(getApiErrorMessage(err, t("profile.loadError"))));
     // Trainers also have a Specialization (stored on the Trainer profile).
     if (isTrainer) {
       getMyTrainerProfile()
-        .then((tr) => setProfile((prev) => ({ ...prev, specialization: tr.specialization ?? "" })))
-        .catch(() => {});
+        .then((tr) => {
+          const specialization = tr.specialization ?? "";
+          setLoadedSpecialization(specialization);
+          if (!editingRef.current) setProfile((prev) => ({ ...prev, specialization }));
+          setSpecState("ready");
+        })
+        .catch((err) => {
+          setSpecState("failed");
+          notify.apiError(err, t("profile.notify.specializationLoadFailed"));
+        });
     }
     if (isStudent) {
       getMyStudentProfile()
         .then(setStudentStats)
-        .catch(() => {});
+        .catch((err) => notify.apiError(err, t("profile.notify.statsLoadFailed")));
     }
-  }, []);
+  }, [t, isTrainer, isStudent]);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
 
   const handleChange = (field: keyof ProfileData) => (event: React.ChangeEvent<HTMLInputElement>) => {
     setProfile((prev) => ({ ...prev, [field]: event.target.value }));
-    // Clear that field's error as the user corrects it.
-    setErrors((prev) => ({ ...prev, [field]: undefined }));
-    setSaveSuccess(null);
   };
 
-  const validate = (): FieldErrors => {
-    const e: FieldErrors = {};
-
-    const name = profile.fullName.trim();
-    const parts = name.split(/\s+/).filter(Boolean);
-    if (!name) e.fullName = t("profile.validation.fullNameRequired");
-    else if (parts.length < 2 || parts.some((p) => p.length < 2))
-      e.fullName = t("profile.validation.fullNameInvalid");
-
-    const username = profile.displayName.trim();
-    if (!username) e.displayName = t("profile.validation.usernameRequired");
-    else if (username.length < 4) e.displayName = t("profile.validation.usernameShort");
-
+  // Checked as the user leaves each field and live after that (no requests).
+  const rules = useMemo<ValidationRules<ProfileData>>(() => ({
+    fullName: (value) => {
+      const name = value.trim();
+      const parts = name.split(/\s+/).filter(Boolean);
+      if (!name) return t("profile.validation.fullNameRequired");
+      if (parts.length < 2 || parts.some((p) => p.length < 2)) return t("profile.validation.fullNameInvalid");
+    },
+    displayName: (value) => {
+      const username = value.trim();
+      if (!username) return t("profile.validation.usernameRequired");
+      if (username.length < 4) return t("profile.validation.usernameShort");
+    },
     // The e-mail address is read-only here (changed from Account Settings).
-
-    const phone = profile.phone.trim();
-    if (phone && !/^[+0-9][0-9\s\-()]{6,}$/.test(phone)) e.phone = t("profile.validation.phoneInvalid");
-
-    if (isTrainer && !profile.specialization.trim())
-      e.specialization = t("profile.trainer.validation.specializationRequired");
-
-    return e;
-  };
+    phone: (value) =>
+      value.trim() && !PHONE_RE.test(value.trim()) ? t("profile.validation.phoneInvalid") : undefined,
+    specialization: (value) =>
+      isTrainer && !value.trim() ? t("profile.trainer.validation.specializationRequired") : undefined,
+  }), [t, isTrainer]);
+  const validation = useFormValidation(profile, rules);
+  const { errors } = validation;
 
   const handleSave = async () => {
-    if (!loadedUser) return;
-    setSaveError(null);
-    setSaveSuccess(null);
+    if (!loadedUser || saving || !validation.validateAll()) return;
 
-    const validationErrors = validate();
-    setErrors(validationErrors);
-    if (Object.keys(validationErrors).length > 0) return;
-
-    setSaving(true);
     const parts = profile.fullName.trim().split(/\s+/).filter(Boolean);
     const firstName = parts[0];
     const lastName = parts.slice(1).join(" ");
-    try {
-      await updateCurrentUser({
-        firstName,
-        middleName: loadedUser.middleName ?? "",
-        lastName,
-        // Read-only here: always send the stored address back unchanged.
-        email: loadedUser.email,
-        userName: profile.displayName.trim(),
-        phoneNumber: profile.phone.trim() || undefined,
-        gender: loadedUser.gender ?? undefined,
-        profileImageUrl: loadedUser.profileImageUrl ?? "",
-        bio: profile.bio,
-      });
-      // Trainers also persist their Specialization (separate Trainer profile).
-      if (isTrainer) {
-        await updateMyTrainerProfile(profile.specialization.trim());
-      }
-      const fresh = await getCurrentUser();
-      applyUser(fresh);
-      setIsEditing(false);
-      setSaveSuccess(t("profile.saved"));
-    } catch (err: unknown) {
-      setSaveError(getApiErrorMessage(err, t("profile.saveError")));
-    } finally {
-      setSaving(false);
-    }
+    const result = await run(
+      async () => {
+        await updateCurrentUser({
+          firstName,
+          middleName: loadedUser.middleName ?? "",
+          lastName,
+          // Read-only here: always send the stored address back unchanged.
+          email: loadedUser.email,
+          userName: profile.displayName.trim(),
+          phoneNumber: profile.phone.trim() || undefined,
+          gender: loadedUser.gender ?? undefined,
+          profileImageUrl: loadedUser.profileImageUrl ?? "",
+          bio: profile.bio,
+        });
+        // Trainers also persist their Specialization (separate Trainer profile).
+        if (isTrainer) {
+          await updateMyTrainerProfile(profile.specialization.trim());
+        }
+      },
+      {
+        errorFallback: t("profile.saveError"),
+        success: t("profile.saved"),
+        fields: FORM_FIELDS,
+        fieldAliases: { userName: "displayName", firstName: "fullName", lastName: "fullName", phoneNumber: "phone" },
+        onFieldErrors: validation.setServerErrors,
+      },
+    );
+    if (!result.ok) return; // Stay in edit mode with the entered values.
+    if (isTrainer) setLoadedSpecialization(profile.specialization.trim());
+    setEditing(false);
+    validation.reset();
+    // Saved. Re-read the stored values; if that fails the entered values stay on screen.
+    getCurrentUser().then(applyUser).catch(() => undefined);
   };
 
   const handleCancel = () => {
-    if (loadedUser) applyUser(loadedUser);
-    setErrors({});
-    setSaveError(null);
-    setSaveSuccess(null);
-    setIsEditing(false);
+    if (saving) return;
+    if (loadedUser) applyUser(loadedUser, true);
+    if (isTrainer) setProfile((prev) => ({ ...prev, specialization: loadedSpecialization }));
+    validation.reset();
+    setEditing(false);
   };
 
   const fieldSx = {
@@ -291,10 +313,9 @@ const ProfilePage: React.FC = () => {
                   <Button
                     variant="outlined"
                     startIcon={<Edit size={16} />}
-                    onClick={() => {
-                      setSaveSuccess(null);
-                      setIsEditing(true);
-                    }}
+                    // Not before the profile has loaded: the arriving data would overwrite what was typed.
+                    disabled={!profileReady}
+                    onClick={() => setEditing(true)}
                     sx={{
                       borderRadius: "40px",
                       textTransform: "none",
@@ -310,8 +331,8 @@ const ProfilePage: React.FC = () => {
                     <Button
                       variant="contained"
                       startIcon={<Save size={16} />}
-                      onClick={handleSave}
-                      disabled={saving}
+                      onClick={() => void handleSave()}
+                      loading={saving}
                       sx={{
                         borderRadius: "40px",
                         textTransform: "none",
@@ -320,11 +341,12 @@ const ProfilePage: React.FC = () => {
                         "&:hover": { bgcolor: brand[600] },
                       }}
                     >
-                      {saving ? t("common.loading") : t("buttons.save")}
+                      {t("buttons.save")}
                     </Button>
                     <Button
                       variant="outlined"
                       onClick={handleCancel}
+                      disabled={saving}
                       sx={{
                         borderRadius: "40px",
                         textTransform: "none",
@@ -341,15 +363,19 @@ const ProfilePage: React.FC = () => {
 
               <Divider sx={{ my: 2, borderColor: neutral[200] }} />
 
-              {saveError && (
-                <Alert severity="error" sx={{ mb: 2 }} onClose={() => setSaveError(null)}>
-                  {saveError}
-                </Alert>
-              )}
-              {saveSuccess && (
-                <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSaveSuccess(null)}>
-                  {saveSuccess}
-                </Alert>
+              {/* The profile could not be loaded: shown in place, with a retry. */}
+              {loadError && (
+                <Box sx={{ mb: 2 }}>
+                  <ErrorState
+                    message={loadError}
+                    onClose={() => setLoadError(null)}
+                    action={
+                      <Button color="inherit" size="small" onClick={() => { setLoadError(null); loadProfile(); }}>
+                        {t("common.retry")}
+                      </Button>
+                    }
+                  />
+                </Box>
               )}
 
               <Typography
@@ -366,6 +392,9 @@ const ProfilePage: React.FC = () => {
                     required
                     label={t("profile.fields.fullName")}
                     value={profile.fullName}
+                    name="fullName"
+                    id="field-fullName"
+                    onBlur={validation.handleBlur}
                     onChange={handleChange("fullName")}
                     disabled={!isEditing}
                     error={!!errors.fullName}
@@ -381,6 +410,9 @@ const ProfilePage: React.FC = () => {
                     required
                     label={t("profile.fields.displayName")}
                     value={profile.displayName}
+                    name="displayName"
+                    id="field-displayName"
+                    onBlur={validation.handleBlur}
                     onChange={handleChange("displayName")}
                     disabled={!isEditing}
                     error={!!errors.displayName}
@@ -416,6 +448,9 @@ const ProfilePage: React.FC = () => {
                     label={t("form.labels.phone")}
                     slotProps={isStudent ? { htmlInput: { dir: "ltr", style: { textAlign: "start" } } } : undefined}
                     value={profile.phone}
+                    name="phone"
+                    id="field-phone"
+                    onBlur={validation.handleBlur}
                     onChange={handleChange("phone")}
                     disabled={!isEditing}
                     error={!!errors.phone}
@@ -432,7 +467,10 @@ const ProfilePage: React.FC = () => {
                       required
                       label={t("profile.trainer.specialization")}
                       value={profile.specialization}
-                      onChange={handleChange("specialization")}
+                      name="specialization"
+                    id="field-specialization"
+                    onBlur={validation.handleBlur}
+                    onChange={handleChange("specialization")}
                       disabled={!isEditing}
                       error={!!errors.specialization}
                       helperText={errors.specialization}
@@ -469,7 +507,9 @@ const ProfilePage: React.FC = () => {
                 <Box sx={{ mt: 3, display: "flex", justifyContent: "flex-end" }}>
                   <Button
                     variant="contained"
-                    onClick={() => setIsEditing(true)}
+                    // Not before the profile has loaded: the arriving data would overwrite what was typed.
+                    disabled={!profileReady}
+                    onClick={() => setEditing(true)}
                     sx={{
                       borderRadius: "40px",
                       textTransform: "none",

@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { containerStyles, paperStyles, titleStyles, subtitleStyles, formStyles, buttonStyles } from "../authStyle";
 import { confirmEmailChange, getLinkStatus, verifyEmail } from "../../../services/authService";
-import { getApiErrorMessage } from "../../../utils/apiError";
+import { getApiErrorMessage, parseApiError } from "../../../utils/apiError";
+import { notify } from "../../../components/common/notifications";
 import { LanguageToggle } from "../../common/LanguageToggle";
 import { useAuth } from "../../../services/AuthContext";
 
@@ -66,6 +67,15 @@ export default function LinkConfirm({ mode }: { mode: "verify" | "emailChange" }
         if (mode === "emailChange" && sessionToken) logout();
       })
       .catch((err) => {
+        // No answer at all (offline, server down): the link was not used, so the
+        // button comes back for a retry and the problem is shown as a toast.
+        if (parseApiError(err, "").kind === "network") {
+          sent.current = false;
+          setState("ready");
+          notify.apiError(err, t(`${k}.failed`));
+          return;
+        }
+        // The server refused the link: that is this page's result, shown in place.
         setError(getApiErrorMessage(err, t(`${k}.failed`)));
         setState("failed");
       });

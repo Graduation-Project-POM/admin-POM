@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { createThenAttach, discardStranded, useStranded } from "../../../utils/createThenAttach";
 import { useTranslation } from "react-i18next";
 import {
   Box,
@@ -6,7 +7,6 @@ import {
   InputAdornment,
   Paper,
   Stack,
-  Alert,
 } from "@mui/material";
 import { ArrowLeft, Eye, Plus, Trophy } from "lucide-react";
 import { useContests } from "../../../hooks/useContests";
@@ -19,6 +19,7 @@ import type {
 import { problemsService } from "../../../services/problemsService";
 import type { ProblemSubmission } from "../../../services/problemsService";
 import { getApiErrorMessage, toDisplayError, DisplayError } from "../../../utils/apiError";
+import { notify } from "../../../components/common/notifications";
 import { resolveContestStatus, getContestStatusNumber } from "../../../utils/contestStatus";
 import { DIFFICULTY_FROM_LABEL, DIFFICULTY_LABEL } from "../../../types/problem";
 
@@ -117,7 +118,8 @@ export const ContestsPage: React.FC = () => {
 
   const { contests: apiContests, loading, error, create, update, remove, reload } =
     useContests();
-  const [actionError, setActionError] = useState<string | null>(null);
+  // Loading the selected contest's problems failed: the problems view shows it in place, with a retry.
+  const [problemsError, setProblemsError] = useState<string | null>(null);
   const contests = apiContests.map(toContestData);
 
   const [problemsMap, setProblemsMap] =
@@ -127,7 +129,7 @@ export const ContestsPage: React.FC = () => {
 
   const loadContestProblems = async (contestId: string) => {
     setProblemsLoading(true);
-    setActionError(null);
+    setProblemsError(null);
     setContestProblemIds([]);
     setProblemsMap((m) => ({ ...m, [contestId]: [] }));
     try {
@@ -175,7 +177,7 @@ export const ContestsPage: React.FC = () => {
     } catch (err) {
       setContestProblemIds([]);
       setProblemsMap((m) => ({ ...m, [contestId]: [] }));
-      setActionError(
+      setProblemsError(
         getApiErrorMessage(
           err,
           t("contest.errors.loadProblemsFailed", "Failed to load contest problems"),
@@ -232,9 +234,8 @@ export const ContestsPage: React.FC = () => {
       return subs;
     } catch (err) {
       setSubmissions([]);
-      setActionError(
-        getApiErrorMessage(err, t("contest.errors.loadSubmissionsFailed", "Failed to load submissions")),
-      );
+      // Shown above the open submissions dialog.
+      notify.apiError(err, t("contest.errors.loadSubmissionsFailed", "Failed to load submissions"));
       return [];
     } finally {
       setSubmissionsLoading(false);
@@ -259,22 +260,24 @@ export const ContestsPage: React.FC = () => {
         score,
         feedback: feedback.trim() || undefined,
       });
-      setIsSolutionModalOpen(false);
-      if (selectedProblem && selectedContestId) {
-        const subs = await loadSubmissions(Number(selectedProblem.id));
-        const pid = selectedProblem.id;
-        const stats = submissionStats(subs);
-        setProblemsMap((m) => ({
-          ...m,
-          [selectedContestId]: (m[selectedContestId] || []).map((p) =>
-            p.id === pid ? { ...p, ...stats } : p,
-          ),
-        }));
-      }
     } catch (err) {
       throw toDisplayError(err, t("contest.errors.gradeFailed", "Failed to save mark"));
     } finally {
       setGradingSaving(false);
+    }
+    // Saved. Refreshing the list afterwards can't turn this into a failed save.
+    notify.success(t("contest.notify.graded"));
+    setIsSolutionModalOpen(false);
+    if (selectedProblem && selectedContestId) {
+      const subs = await loadSubmissions(Number(selectedProblem.id));
+      const pid = selectedProblem.id;
+      const stats = submissionStats(subs);
+      setProblemsMap((m) => ({
+        ...m,
+        [selectedContestId]: (m[selectedContestId] || []).map((p) =>
+          p.id === pid ? { ...p, ...stats } : p,
+        ),
+      }));
     }
   };
 
@@ -282,7 +285,7 @@ export const ContestsPage: React.FC = () => {
     open: boolean;
     title: string;
     message: string;
-    onConfirm: () => void;
+    onConfirm: () => void | Promise<unknown>;
     confirmLabel?: string;
     cancelLabel?: string;
   }>({
@@ -293,7 +296,6 @@ export const ContestsPage: React.FC = () => {
   });
 
   const handleCreateContest = async (newContest: ContestData & { groupId: number }) => {
-    setActionError(null);
     const startAt = toIso(newContest.startDate);
     const endAt = toIso(newContest.endDate);
     const input: CreateContestInput = {
@@ -307,21 +309,23 @@ export const ContestsPage: React.FC = () => {
       groupId: Number(newContest.groupId) || 0,
     };
     try {
+      // The list refresh inside `create` never throws, so a failure here is the create itself.
       await create(input);
     } catch (err) {
       throw toDisplayError(err, t("contest.errors.createFailed", "Failed to create contest"));
     }
+    notify.success(t("contest.notify.created"));
   };
 
   // Only the fields that changed are sent (see EditContest), so a running
   // contest never receives a locked field.
   const handleUpdateContest = async (updatedContest: ContestData, changes: UpdateContestInput) => {
-    setActionError(null);
     try {
       await update(Number(updatedContest.id), changes);
     } catch (err) {
       throw toDisplayError(err, t("contest.errors.updateFailed", "Failed to update contest"));
     }
+    notify.success(t("contest.notify.updated"));
   };
 
   const handleDeleteContest = (id: string) => {
@@ -335,6 +339,7 @@ export const ContestsPage: React.FC = () => {
         } catch (err) {
           throw toDisplayError(err, t("contest.errors.deleteFailed", "Failed to delete contest"));
         }
+        notify.success(t("contest.notify.archived"));
       },
     });
   };
@@ -353,11 +358,15 @@ export const ContestsPage: React.FC = () => {
         } catch (err) {
           throw toDisplayError(err, t("contest.cancel.failed"));
         }
-        await reload();
+        notify.success(t("contest.notify.cancelled"));
+        void reload();
       },
     });
   };
 
+  // A problem created for this form that could not be attached nor removed (reused on retry).
+  // Kept across a refresh; cleaned up on load or when leaving the page (see useStranded).
+  const strandedProblem = useStranded("contest-page-problem", problemsService.remove);
   const handleAddProblem = async (form: ProblemFormValues) => {
     if (selectedContestId === null) return;
     if (selectedContestEnded) {
@@ -368,22 +377,35 @@ export const ContestsPage: React.FC = () => {
       throw new DisplayError(t("contest.problems.addLocked"));
     }
     try {
-      const newId = await problemsService.create({
+      const fields = {
         title: form.title,
         statement: form.description || "",
         constraints: form.constraints || null,
         examples: form.examples.length > 0 ? form.examples : null,
-        solution: form.description || form.title,
         difficulty: DIFFICULTY_FROM_LABEL[form.difficulty] ?? 1,
         topic: form.category || "General",
         photoFileKey: form.imageUrl || null,
         isPublished: form.isPublished,
-        points: form.points,         
-        isBankVisible: false,        
-        isBankProblem: false,
+        points: form.points,
+      };
+      let ids: number[] = [];
+      // Two requests (create, then attach). No duplicate is left behind on a retry,
+      // even when removing the unattached problem fails (see createThenAttach).
+      const newId = await createThenAttach(strandedProblem, {
+        create: () =>
+          problemsService.create({
+            ...fields,
+            solution: form.description || form.title,
+            isBankVisible: false,
+            isBankProblem: false,
+          }),
+        update: (id) => problemsService.update(id, fields),
+        attach: async (id) => {
+          ids = [...contestProblemIds, id];
+          await update(Number(selectedContestId), { problemIds: ids });
+        },
+        remove: problemsService.remove,
       });
-      const ids = [...contestProblemIds, newId];
-      await update(Number(selectedContestId), { problemIds: ids });
       setContestProblemIds(ids);
 
       const newProblem: Problem = {
@@ -402,13 +424,17 @@ export const ContestsPage: React.FC = () => {
     } catch (err) {
       throw toDisplayError(err, t("contest.errors.addProblemFailed", "Failed to add problem to the contest"));
     }
+    notify.success(t("contest.notify.problemAdded"));
   };
 
   // Opens the edit form prefilled with the problem's full saved data, so saving
   // doesn't blank fields the contest table doesn't hold (statement, constraints,
   // examples, image, points, published state).
+  // One load at a time: a double click doesn't open the form twice.
+  const openingProblem = useRef(false);
   const handleOpenEditProblem = async (row: Problem) => {
-    setActionError(null);
+    if (openingProblem.current) return;
+    openingProblem.current = true;
     try {
       const detail = await problemsService.getById(Number(row.id));
       setEditProblemSource({
@@ -426,7 +452,9 @@ export const ContestsPage: React.FC = () => {
       setSelectedProblem(row);
       setIsEditProblemOpen(true);
     } catch (err) {
-      setActionError(getApiErrorMessage(err, t("group.details.loadProblemFailed", "Failed to load problem")));
+      notify.apiError(err, t("group.details.loadProblemFailed", "Failed to load problem"));
+    } finally {
+      openingProblem.current = false;
     }
   };
 
@@ -450,8 +478,9 @@ export const ContestsPage: React.FC = () => {
     } catch (err) {
       throw toDisplayError(err, t("group.details.updateProblemFailed", "Failed to update problem"));
     }
+    notify.success(t("contest.notify.problemUpdated"));
     // Reload outside the try: a failed refresh after a successful save is not a failed update.
-    await loadContestProblems(selectedContestId);
+    void loadContestProblems(selectedContestId);
   };
 
   const handleDeleteProblem = (id: string) => {
@@ -477,6 +506,7 @@ export const ContestsPage: React.FC = () => {
         } catch (err) {
           throw toDisplayError(err, t("contest.errors.removeProblemFailed", "Failed to remove problem"));
         }
+        notify.success(t("contest.notify.problemsRemoved", { count: 1 }));
       },
     });
   };
@@ -509,6 +539,7 @@ export const ContestsPage: React.FC = () => {
         } catch (err) {
           throw toDisplayError(err, t("contest.errors.removeProblemFailed", "Failed to remove problems"));
         }
+        notify.success(t("contest.notify.problemsRemoved", { count: ids.length }));
       },
     });
   };
@@ -629,14 +660,16 @@ export const ContestsPage: React.FC = () => {
           </Box>
         </Paper>
 
-        {actionError && (
-          <Alert
-            severity="error"
-            sx={{ mb: 2 }}
-            onClose={() => setActionError(null)}
-          >
-            {actionError}
-          </Alert>
+        {problemsError && (
+          <ErrorState
+            message={problemsError}
+            onClose={() => setProblemsError(null)}
+            action={
+              <Button variantType="ghost" type="button" onClick={() => void loadContestProblems(selectedContestId)}>
+                {t("common.retry")}
+              </Button>
+            }
+          />
         )}
 
         {problemsLoading ? (
@@ -664,7 +697,10 @@ export const ContestsPage: React.FC = () => {
 
         <CreateProblem
           open={isAddProblemOpen}
-          onClose={() => setIsAddProblemOpen(false)}
+          onClose={() => {
+            setIsAddProblemOpen(false);
+            discardStranded(strandedProblem, problemsService.remove);
+          }}
           onSave={handleAddProblem}
           requireStatus={false}
         />
@@ -766,16 +802,18 @@ export const ContestsPage: React.FC = () => {
           </Button>
         </Stack>
       </SearchWrapper>
-      {actionError && (
-        <ErrorState message={actionError} onClose={() => setActionError(null)} />
-      )}
-
       {loading ? (
         <LoadingState />
       ) : error ? (
-        <Alert severity="error" sx={{ mt: 2 }}>
-          {error}
-        </Alert>
+        // Loading the list failed: the page has nothing to show, so it says so in place, with a retry.
+        <ErrorState
+          message={error}
+          action={
+            <Button variantType="ghost" type="button" onClick={() => void reload()}>
+              {t("common.retry")}
+            </Button>
+          }
+        />
       ) : filteredContests.length === 0 ? (
         <EmptyStateWrapper>
           <Typography variant="body1" color="text.secondary">

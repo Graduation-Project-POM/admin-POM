@@ -1,0 +1,31 @@
+{
+  "student": {
+    "problems": {
+      "submit": {
+        "draftSaved": "تم حفظ المسودة. لا يراها أحد غيرك."
+      }
+    },
+    "problemDetails": {
+      "refreshFailed": "تم حفظ التغيير، لكن تعذّر تحديث القائمة. أعد تحميل الصفحة لرؤيته.",
+      "notify": {
+        "published": "تم نشر الحل.",
+        "savedAsDraft": "تم حفظ الحل كمسودة.",
+        "deleted": "تم حذف الإجابة."
+      }
+    },
+    "groupDetails": {
+      "notify": {
+        "solutionSubmitted": "تم إرسال الحل.",
+        "solutionUpdated": "تم تحديث الحل."
+      }
+    }
+  },
+  "discussion": {
+    "notify": {
+      "posted": "تم نشر الرسالة.",
+      "replied": "تم نشر الرد.",
+      "edited": "تم تحديث الرسالة.",
+      "deleted": "تم حذف الرسالة."
+    }
+  }
+}

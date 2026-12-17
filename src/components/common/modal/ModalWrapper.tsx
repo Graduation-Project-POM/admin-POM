@@ -16,6 +16,12 @@ type Props = {
   title?: React.ReactNode;
   children: React.ReactNode;
   maxWidth?: "sm" | "md" | "lg";
+  /**
+   * A request started from this dialog is still running: the dialog can't be
+   * closed (Escape, backdrop, close button) until it finishes, so the result
+   * is never lost and the form is never half-submitted.
+   */
+  busy?: boolean;
 };
 
 export const ModalWrapper: React.FC<Props> = ({
@@ -24,6 +30,7 @@ export const ModalWrapper: React.FC<Props> = ({
   title,
   children,
   maxWidth = "md",
+  busy = false,
 }) => {
   const { t } = useTranslation();
   const titleId = "modal-title";
@@ -31,7 +38,7 @@ export const ModalWrapper: React.FC<Props> = ({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={busy ? undefined : onClose}
       fullWidth
       maxWidth={maxWidth}
       // Names the dialog for screen readers instead of leaving it anonymous.
@@ -69,7 +76,7 @@ export const ModalWrapper: React.FC<Props> = ({
           {title}
         </Typography>
 
-        <IconButton onClick={onClose} aria-label={t("buttons.close")} edge="end">
+        <IconButton onClick={onClose} aria-label={t("buttons.close")} edge="end" disabled={busy}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </DialogTitle>

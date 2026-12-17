@@ -7,6 +7,7 @@ import type { GroupData } from '../../../types';
 import type { Group } from '../../../types/group';
 import { groupService } from '../../../services/groupService';
 import { getApiErrorMessage } from '../../../utils/apiError';
+import { Button } from '../../../components/ui/button/Button';
 import {
   StyledContainer,
   SearchWrapper,
@@ -41,6 +42,8 @@ export const StudentGroupsPage: React.FC = () => {
   const [groups, setGroups] = useState<GroupData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Bumped by "Retry" to run the load again.
+  const [reloadKey, setReloadKey] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [viewingGroupDetails, setViewingGroupDetails] = useState(false);
   const [detailsGroup, setDetailsGroup] = useState<GroupData | null>(null);
@@ -78,7 +81,7 @@ export const StudentGroupsPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [t]);
+  }, [t, reloadKey]);
 
   const handleViewGroupDetails = (id: string) => {
     const group = groups.find(g => g.id === id);
@@ -204,7 +207,17 @@ export const StudentGroupsPage: React.FC = () => {
       {loading ? (
         <LoadingState />
       ) : error ? (
-        <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>
+        <Alert
+          severity="error"
+          sx={{ mt: 2 }}
+          action={
+            <Button variantType="ghost" type="button" onClick={() => setReloadKey((k) => k + 1)}>
+              {t('common.retry')}
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
       ) : filteredGroups.length === 0 ? (
         <EmptyStateWrapper>
           <BookOpen size={48} color={neutral[300]} style={{ marginBottom: 16 }} />
